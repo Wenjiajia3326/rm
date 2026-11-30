@@ -32,7 +32,7 @@
 #define APP_FRAME_HEAD0                 0xAAU   ///< 帧头第 1 字节
 #define APP_FRAME_HEAD1                 0x55U   ///< 帧头第 2 字节
 #define APP_PROTOCOL_VER                0x01U   ///< 视觉协议版本（V1.0）
-#define APP_PROTOCOL_VER_RC             0x02U   ///< 遥控协议版本（帧协议 V1.3 起）
+#define APP_PROTOCOL_VER_RC             0x03U   ///< 遥控协议版本（帧协议 V2.0 起）
 
 /* 帧类型 */
 #define APP_FRAME_TYPE_VISION_ROUTE     0x10U   ///< 视觉：号码牌选路
@@ -44,9 +44,9 @@
 #define APP_FRAME_LEN_VISION_ROUTE      10U     ///< 选路帧
 #define APP_FRAME_LEN_VISION_LIGHT       10U     ///< 灯色帧
 #define APP_FRAME_LEN_VISION_HB         8U      ///< 心跳帧（AA 55 01 12 02 state fps CRC）
-#define APP_FRAME_LEN_REMOTE            15U     ///< 遥控帧（V1.3：14→15，加回 seq）
-#define APP_FRAME_LEN_REMOTE_DATA       9U      ///< 数据段：vx/vy/btn_low/btn_high/mode/terrain/level/load/seq
-#define APP_FRAME_RC_CRC_SPAN           12U     ///< 遥控 CRC 覆盖偏移 2~13 共 12 字节
+#define APP_FRAME_LEN_REMOTE            15U     ///< 遥控帧（V2.0：15 字节，vx2 替换 load）
+#define APP_FRAME_LEN_REMOTE_DATA       9U      ///< 数据段：vx/vy/vx2/btn_low/btn_high/mode/terrain/level/seq
+#define APP_FRAME_RC_CRC_SPAN           12U     ///< 遥控 CRC 覆盖偏移 2~13 共 12 字节（V2.0）
 
 /* 视觉数据字段取值 */
 #define VISION_ROUTE_INVALID            0U      ///< route = 0 表示没看见

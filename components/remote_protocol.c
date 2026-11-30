@@ -15,12 +15,12 @@
 #define REMOTE_OFFSET_LEN       4U
 #define REMOTE_OFFSET_VX        5U
 #define REMOTE_OFFSET_VY        6U
-#define REMOTE_OFFSET_BTN_LOW   7U
-#define REMOTE_OFFSET_BTN_HIGH  8U
-#define REMOTE_OFFSET_MODE      9U
-#define REMOTE_OFFSET_TERRAIN   10U
-#define REMOTE_OFFSET_LEVEL     11U
-#define REMOTE_OFFSET_LOAD      12U
+#define REMOTE_OFFSET_VX2       7U
+#define REMOTE_OFFSET_BTN_LOW   8U
+#define REMOTE_OFFSET_BTN_HIGH  9U
+#define REMOTE_OFFSET_MODE      10U
+#define REMOTE_OFFSET_TERRAIN   11U
+#define REMOTE_OFFSET_LEVEL     12U
 #define REMOTE_OFFSET_SEQ       13U
 #define REMOTE_OFFSET_CRC       14U
 
@@ -86,10 +86,6 @@ static uint8_t Remote_IsFieldValid(const RemoteData_t *data)
         return 0U;
     }
 
-    if (data->load > LOAD_CARRY_V)
-    {
-        return 0U;
-    }
 
     return 1U;
 }
@@ -158,8 +154,8 @@ uint8_t Remote_GetFrame(RemoteData_t *out)
         data.btn_high = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_BTN_HIGH);
         data.mode     = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_MODE);
         data.terrain  = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_TERRAIN);
+        data.vx2      = (int8_t)BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_VX2);
         data.level    = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_LEVEL);
-        data.load     = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_LOAD);
         data.seq      = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_SEQ);
 
         BSP_Uart_AddReadIndex(BSP_UART_REMOTE, APP_FRAME_LEN_REMOTE);
