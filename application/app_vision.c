@@ -200,6 +200,8 @@ void App_Vision_Init(void)
     }
 }
 
+#if (APP_SERIAL_CMD_ENABLE != 0)
+
 /**
  * @brief 视觉口收到的 "@#xxx!" 直接转发给舵机总线（调试用）
  * @note  视觉帧的帧头不是 '@'（0x40），所以不会和正常视觉数据冲突。
@@ -256,10 +258,14 @@ static void App_Vision_ForwardServoCommand(void)
     }
 }
 
+#endif /* APP_SERIAL_CMD_ENABLE */
+
 void App_Vision_Update(void)
 {
     /* 先处理舵机指令直通，再走正常视觉解析 */
+#if (APP_SERIAL_CMD_ENABLE != 0)
     App_Vision_ForwardServoCommand();
+#endif
 
     VisionFrame_t frame;
     uint32_t now;

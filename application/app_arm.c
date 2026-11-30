@@ -62,9 +62,14 @@ static uint8_t s_debug_first_flag;
 static uint8_t s_arm_stowed;
 
 
-/** 软限位：机械B 回填《机构接口单》#5 后按关节收窄 */
-#define ARM_DEBUG_PULSE_MIN     500U
-#define ARM_DEBUG_PULSE_MAX     2500U
+/** 按关节的软限位（脉宽）：{ 底座, 下臂, 上臂, 夹爪 }
+ *  来源：机械臂参数标定记录 V2.0「结构极限」表。
+ *
+ *  TODO(底座)：机械要转舵盘（避开 270° 死区），这里暂时放开到 500~2500，
+ *              会失去底座的方向保护，推到头就是满力堵转，重装后必须重新标定并收紧。
+ *  TODO(下臂)：上限待整机实测，暂按 2150 占位。 */
+static const uint16_t s_joint_pulse_min[ARM_JOINT_NUM] = { 500U,  750U, 1200U, 1330U };
+static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2500U, 2150U, 2150U, 2050U };
 
 /** 推进速度：主环 10 ms 一次，满推每 tick 加多少脉宽（粗 500/s、细 100/s） */
 #define ARM_DEBUG_STEP_COARSE   5
@@ -456,13 +461,13 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
 
     pulse = (int16_t)s_pulse[s_debug_select_joint] + delta;
 
-    if (pulse > (int16_t)ARM_DEBUG_PULSE_MAX)
+    if (pulse > (int16_t)s_joint_pulse_max[s_debug_select_joint])
     {
-        pulse = (int16_t)ARM_DEBUG_PULSE_MAX;
+        pulse = (int16_t)s_joint_pulse_max[s_debug_select_joint];
     }
-    else if (pulse < (int16_t)ARM_DEBUG_PULSE_MIN)
+    else if (pulse < (int16_t)s_joint_pulse_min[s_debug_select_joint])
     {
-        pulse = (int16_t)ARM_DEBUG_PULSE_MIN;
+        pulse = (int16_t)s_joint_pulse_min[s_debug_select_joint];
     }
 
     if (pulse == (int16_t)s_last_pulse[s_debug_select_joint])
@@ -499,13 +504,13 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
 
         paired = (int16_t)((int16_t)s_pulse[ARM_JOINT_ARM2] - link_delta);
 
-        if (paired > (int16_t)ARM_DEBUG_PULSE_MAX)
+        if (paired > (int16_t)s_joint_pulse_max[ARM_JOINT_ARM2])
         {
-            paired = (int16_t)ARM_DEBUG_PULSE_MAX;
+            paired = (int16_t)s_joint_pulse_max[ARM_JOINT_ARM2];
         }
-        else if (paired < (int16_t)ARM_DEBUG_PULSE_MIN)
+        else if (paired < (int16_t)s_joint_pulse_min[ARM_JOINT_ARM2])
         {
-            paired = (int16_t)ARM_DEBUG_PULSE_MIN;
+            paired = (int16_t)s_joint_pulse_min[ARM_JOINT_ARM2];
         }
 
         if (paired != (int16_t)s_pulse[ARM_JOINT_ARM2])
