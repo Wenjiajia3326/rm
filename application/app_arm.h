@@ -48,6 +48,9 @@ typedef enum
  */
 void App_Arm_Init(void);
 
+/** 上电回中位（自测之后调用；ARM_BOOT_TORQUE_ENABLE=0 时什么都不做） */
+void App_Arm_BootHome(void);
+
 /**
  * @brief 10 ms 主环：推进当前动作的分段
  * @param  无

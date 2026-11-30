@@ -123,6 +123,25 @@
 #define ACT_TIME_HOME_MS                600U    ///< D 收回
 
 /* ===================== 七、互锁限速（owner：电控B 起草，电控A 确认；百分比） ===================== */
+/* ---- 舵机上电行为（掉电保存在舵机里，每次开机由 App_Arm_Init 写入） ----
+ * 1 = 上电锁定到初始值（PCSR）：机械臂自动回到 1500，主控记账与实际一致，
+ *     便于标定；但机构不在 1500 时会硬顶堵转。
+ * 0 = 上电释力（PCSM）：上电后机械臂是松的，收到指令才动；但记账可能与实际不符。
+ */
+#define ARM_BOOT_TORQUE_ENABLE          1
+
+/* 上电回中位：APP 启动时主动让四个关节慢慢转到 1500（仅 ARM_BOOT_TORQUE_ENABLE=1 时执行）
+ * 目的：让主控记账的 1500 与舵机实际位置一致，便于标定。
+ * 单位 ms，越大越慢越安全。 */
+#define ARM_BOOT_MOVE_MS                2500U
+
+/* 上电初始化时每条舵机指令之间的间隔（ms）。众灵总线建议 ≥100，这里取 60 折中启动速度。 */
+#define ARM_BOOT_GAP_MS                 100U
+
+/* 主控比舵机启动快得多：上电后先等舵机自检完成，再发舵机指令。
+ * 舵机上电自检约 200~500 ms，等太短会丢指令（表现为"上电/复位不初始化"）。 */
+#define ARM_BOOT_SETTLE_MS              600U
+
 #define CHASSIS_LIMIT_NORMAL_PCT        100U    ///< 收纳态行驶
 #define CHASSIS_LIMIT_ARM_OUT_PCT       50U     ///< 臂伸出时行驶
 #define CHASSIS_LIMIT_CARRY_PCT         70U     ///< 携块运输

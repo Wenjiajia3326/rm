@@ -8,6 +8,7 @@
 #include "app_config.h"
 #include "vision_protocol.h"
 #include "main.h"           /* HAL_GetTick */
+#include "bsp_uart.h"      /* 舵机指令直通 */
 
 /** 已锁定的路线：0 = 未锁定，1~3 = 已锁定 */
 static uint8_t s_route;
@@ -179,8 +180,67 @@ void App_Vision_Init(void)
     }
 }
 
+/**
+ * @brief 视觉口收到的 "@#xxx!" 直接转发给舵机总线（调试用）
+ * @note  视觉帧的帧头不是 '@'（0x40），所以不会和正常视觉数据冲突。
+ *        用法：串口助手往视觉口发 "@#000PID002!"，主控转发 "#000PID002!" 给舵机。
+ */
+static void App_Vision_ForwardServoCommand(void)
+{
+    char buffer[32];
+    uint8_t length;
+    uint8_t ch;
+
+    while (BSP_Uart_GetAvailableDataSize(BSP_UART_VISION) > 0U)
+    {
+        uint8_t head = BSP_Uart_ReadByte(BSP_UART_VISION, 0U);
+
+        if (head != (uint8_t)'@')
+        {
+            /* 视觉帧头：交给后面的视觉解析器 */
+            if (head == (uint8_t)APP_FRAME_HEAD0)
+            {
+                return;
+            }
+
+            /* 其它杂字节（如发送新行留下的 CR LF）直接丢弃，避免堵住缓冲区 */
+            BSP_Uart_AddReadIndex(BSP_UART_VISION, 1U);
+            continue;
+        }
+
+        BSP_Uart_AddReadIndex(BSP_UART_VISION, 1U);   /* 吃掉 '@' */
+
+        length = 0U;
+        while ((BSP_Uart_GetAvailableDataSize(BSP_UART_VISION) > 0U) &&
+               (length < (uint8_t)(sizeof(buffer) - 1U)))
+        {
+            ch = BSP_Uart_ReadByte(BSP_UART_VISION, 0U);
+            BSP_Uart_AddReadIndex(BSP_UART_VISION, 1U);
+            buffer[length] = (char)ch;
+            length++;
+
+            if (ch == '!')
+            {
+                break;
+            }
+        }
+
+        buffer[length] = '\0';
+
+        /* 只转发以 '!' 结尾的完整指令 */
+        if ((length >= 2U) && (buffer[length - 1U] == '!'))
+        {
+            BSP_Uart_SendData(BSP_UART_SERVO, (const uint8_t *)buffer, length);
+            LOG("[servo] %s\r\n", buffer);
+        }
+    }
+}
+
 void App_Vision_Update(void)
 {
+    /* 先处理舵机指令直通，再走正常视觉解析 */
+    App_Vision_ForwardServoCommand();
+
     VisionFrame_t frame;
     uint32_t now;
 

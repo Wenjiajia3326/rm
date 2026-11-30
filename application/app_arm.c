@@ -52,6 +52,9 @@ static uint8_t s_debug_select_joint;
 /** 不足 1 脉宽的部分（单位：脉宽的 1/100） */
 static int16_t s_debug_acc;
 
+/** 调试推脉宽时的日志节流时刻（毫秒），避免每帧刷屏 */
+static uint32_t s_debug_log_tick;
+
 /** 本次上电第一次动：用长 T 慢慢蹭 */
 static uint8_t s_debug_first_flag;
 
@@ -60,8 +63,8 @@ static uint8_t s_arm_stowed;
 
 
 /** 软限位：机械B 回填《机构接口单》#5 后按关节收窄 */
-#define ARM_DEBUG_PULSE_MIN     800U
-#define ARM_DEBUG_PULSE_MAX     2200U
+#define ARM_DEBUG_PULSE_MIN     500U
+#define ARM_DEBUG_PULSE_MAX     2500U
 
 /** 推进速度：主环 10 ms 一次，满推每 tick 加多少脉宽（粗 500/s、细 100/s） */
 #define ARM_DEBUG_STEP_COARSE   5
@@ -71,6 +74,10 @@ static uint8_t s_arm_stowed;
 #define ARM_DEBUG_T_COARSE_MS   50U
 #define ARM_DEBUG_T_FINE_MS     100U
 #define ARM_DEBUG_T_FIRST_MS    3000U
+
+/** 2/3 联动：1 = 调试模式选中「下臂(2)」时，上臂(3) 反向等量跟随
+ *  两个关节的绝对角之和恒定 -> 上臂倾角恒定 -> 夹爪保持水平（严格相等，非近似） */
+#define ARM_LINK_HEIGHT_ENABLE  1
 
 /* ===================== 动作表（脉宽待机械B 标定，未标定为 0） ===================== */
 /* 每个关节的顺序：{ 底座, 下臂, 上臂, 夹具 } */
@@ -244,6 +251,14 @@ static void App_Arm_Renew_State(void)
 void App_Arm_Init(void)
 {
     uint8_t joint;
+    static uint8_t s_boot_settled;
+
+    /* 只在第一次初始化时等舵机自检完成（自测里会重复调用 Init，不必每次等） */
+    if (s_boot_settled == 0U)
+    {
+        s_boot_settled = 1U;
+        HAL_Delay(ARM_BOOT_SETTLE_MS);
+    }
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
@@ -255,14 +270,37 @@ void App_Arm_Init(void)
     s_debug_acc = 0;
     s_debug_first_flag = 1U;
 
-    /* 开机释力：避免舵机上电自动冲向初始值 1500 */
+    /* 按 ARM_BOOT_TORQUE_ENABLE 决定：上电锁定到 1500（便于标定）或释力（更安全） */
     for (joint = 0U; joint < (uint8_t)ARM_JOINT_NUM; joint++)
     {
         s_pulse[joint] = 1500U;     /* 假设值：实际位置未知 */
         s_last_pulse[joint] = 1500U;
 
-        Servo_SetBootTorque(s_servo_id[joint], 0U);
+        Servo_SetBootTorque(s_servo_id[joint], ARM_BOOT_TORQUE_ENABLE);
+        HAL_Delay(ARM_BOOT_GAP_MS);     /* 指令之间留间隔，舵机来不及处理会丢 */
     }
+
+}
+
+/**
+ * @brief 上电回中位：让四个关节慢慢转到 1500，使主控记账与实际一致
+ * @note  必须在自测之后调用 —— 自测里的 App_Arm_Stop() 会发 PDST 打断正在执行的动作。
+ *        仅当 ARM_BOOT_TORQUE_ENABLE 非 0 时有效。
+ */
+void App_Arm_BootHome(void)
+{
+#if (ARM_BOOT_TORQUE_ENABLE != 0)
+    uint8_t joint;
+
+    for (joint = 0U; joint < (uint8_t)ARM_JOINT_NUM; joint++)
+    {
+        s_pulse[joint] = 1500U;
+        s_last_pulse[joint] = 1500U;
+
+        Servo_Move(s_servo_id[joint], 1500U, ARM_BOOT_MOVE_MS);
+        HAL_Delay(ARM_BOOT_GAP_MS);
+    }
+#endif
 }
 
 void App_Arm_Update(void)
@@ -396,6 +434,10 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
     int16_t pulse;
     uint16_t time_ms;
 
+#if (ARM_LINK_HEIGHT_ENABLE != 0)
+    int16_t link_delta;     /* 本帧实际步进量（可能被限位夹过） */
+#endif
+
     if ((s_debug_select_joint >= (uint8_t)ARM_JOINT_NUM) || (s_action != ARM_ACT_FREE))
     {
         return;             /* 没选关节；或段表动作还在跑，会打架 */
@@ -439,9 +481,49 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
         time_ms = (fine != 0U) ? ARM_DEBUG_T_FINE_MS : ARM_DEBUG_T_COARSE_MS;
     }
 
+#if (ARM_LINK_HEIGHT_ENABLE != 0)
+    link_delta = (int16_t)(pulse - (int16_t)s_pulse[s_debug_select_joint]);
+#endif
+
     s_pulse[s_debug_select_joint] = (uint16_t)pulse;
     s_last_pulse[s_debug_select_joint] = (uint16_t)pulse;
     s_arm_stowed = 0U;                  /* 推过脉宽，不再算收纳 */
 
     Servo_Move(s_servo_id[s_debug_select_joint], (uint16_t)pulse, time_ms);
+
+#if (ARM_LINK_HEIGHT_ENABLE != 0)
+    /* 选中下臂时，上臂反向走同样的量：J2 角 + J3 角 = 常数，夹爪倾角不变 */
+    if ((s_debug_select_joint == (uint8_t)ARM_JOINT_ARM1) && (link_delta != 0))
+    {
+        int16_t paired;
+
+        paired = (int16_t)((int16_t)s_pulse[ARM_JOINT_ARM2] - link_delta);
+
+        if (paired > (int16_t)ARM_DEBUG_PULSE_MAX)
+        {
+            paired = (int16_t)ARM_DEBUG_PULSE_MAX;
+        }
+        else if (paired < (int16_t)ARM_DEBUG_PULSE_MIN)
+        {
+            paired = (int16_t)ARM_DEBUG_PULSE_MIN;
+        }
+
+        if (paired != (int16_t)s_pulse[ARM_JOINT_ARM2])
+        {
+            s_pulse[ARM_JOINT_ARM2] = (uint16_t)paired;
+            s_last_pulse[ARM_JOINT_ARM2] = (uint16_t)paired;
+            Servo_Move(s_servo_id[ARM_JOINT_ARM2], (uint16_t)paired, time_ms);
+        }
+    }
+#endif
+
+    /* 标定用：节流 200 ms 打印一次当前关节与脉宽，停下来时最后一条就是终值 */
+    if ((uint32_t)(HAL_GetTick() - s_debug_log_tick) >= 200U)
+    {
+        s_debug_log_tick = HAL_GetTick();
+        LOG("[dbg] joint=%u pulse=%u j3=%u\r\n",
+            (unsigned)(s_debug_select_joint + 1U),
+            (unsigned)pulse,
+            (unsigned)s_pulse[ARM_JOINT_ARM2]);
+    }
 }
