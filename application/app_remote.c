@@ -14,6 +14,9 @@
 /** 前后目标量（-100~100，+ 为前） */
 static int8_t s_vx;
 
+/** 右杆前后（手轮）：管高度还是夹爪由按键决定 */
+static int8_t s_vx2;
+
 /** 平移目标量（-100~100，+ 为左） */
 static int8_t s_vy;
 
@@ -56,6 +59,7 @@ static void App_Remote_StopMotion(void)
 {
     s_vx = 0;
     s_vy = 0;
+    s_vx2 = 0;
     s_wz = 0;
 }
 
@@ -255,6 +259,7 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
     App_Robot_SetLevel(data->level);
     /* 摇杆与旋转 */
     App_Remote_ApplyStick(data->vx, data->vy);
+    s_vx2 = data->vx2;                  /* 手轮：右杆前后 */
     App_Remote_ApplyRotate(data->btn_low);
 
     /* 按键边沿：本帧按下且上一帧没按 */
@@ -347,6 +352,11 @@ void App_Remote_Update(void)
     {
         App_Arm_Debug_Pulse_Update(s_vx, s_fine_mode);
     }
+}
+
+int8_t App_Remote_GetVx2(void)
+{
+    return s_vx2;
 }
 
 int8_t App_Remote_GetVx(void)
