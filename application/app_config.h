@@ -107,9 +107,6 @@
 #define TERRAIN_ROAD_V                  0U      ///< 平路
 #define TERRAIN_BUMP_V                  1U      ///< 颠簸
 
-#define LOAD_EMPTY_V                    0U      ///< 空载
-#define LOAD_CARRY_V                    1U      ///< 携块
-
 /* ---- 数量：仅用于数组长度与边界检查，不对应任何取值 ---- */
 #define APP_MODE_NUM                    5U      ///< 模式数量
 #define TERRAIN_NUM                     2U      ///< 地形档数量（平路/颠簸；隧道=平地，不再单列）

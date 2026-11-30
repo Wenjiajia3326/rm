@@ -18,7 +18,6 @@ static uint8_t s_mode;
 static uint8_t s_level;
 
 /** 当前载荷状态（LOAD_*_V） */
-static uint8_t s_load;
 
 /**
  * @brief 请求所有执行器进入安全状态
@@ -69,8 +68,8 @@ static void App_Robot_EnterMode(uint8_t mode)
             break;
     }
 
-    LOG("mode -> %s (level=%u load=%u)\r\n",
-        App_Robot_GetModeName(mode), s_level, s_load);
+    LOG("mode -> %s (level=%u)\r\n",
+        App_Robot_GetModeName(mode), s_level);
 }
 
 /**
@@ -93,7 +92,6 @@ void App_Robot_Init(void)
 {
     s_mode    = APP_MODE_INIT_V;
     s_level   = 0U;
-    s_load    = LOAD_EMPTY_V;
 }
 
 void App_Robot_Update(void)
@@ -159,16 +157,6 @@ void App_Robot_SetLevel(uint8_t level)
 uint8_t App_Robot_GetLevel(void)
 {
     return s_level;
-}
-
-void App_Robot_SetLoad(uint8_t load)
-{
-    s_load = load;
-}
-
-uint8_t App_Robot_GetLoad(void)
-{
-    return s_load;
 }
 
 const char *App_Robot_GetModeName(uint8_t mode)

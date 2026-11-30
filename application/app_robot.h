@@ -75,20 +75,6 @@ void App_Robot_SetLevel(uint8_t level);
 uint8_t App_Robot_GetLevel(void);
 
 /**
- * @brief 设置载荷状态（来自帧内 load 字段）
- * @param load LOAD_EMPTY_V / LOAD_CARRY_V
- * @return 无
- */
-void App_Robot_SetLoad(uint8_t load);
-
-/**
- * @brief 取当前载荷状态
- * @param  无
- * @return LOAD_EMPTY_V / LOAD_CARRY_V
- */
-uint8_t App_Robot_GetLoad(void);
-
-/**
  * @brief 取模式名称字符串，用于日志
  * @param mode 模式取值
  * @return 静态字符串（"INIT"/"COMP_AUTO"/"COMP_MANUAL"/"ARM_DEBUG"/"CHASSIS_DEBUG"）

@@ -315,19 +315,13 @@ static void App_Selftest_Vision(void)
 }
 
 /**
- * @brief 校验基础状态机（模式名、载荷）
+ * @brief 校验基础状态机（模式名）
  * @param  无
  * @return 无
  */
 static void App_Selftest_Robot(void)
 {
     uint8_t ok;
-
-    App_Robot_SetLoad(LOAD_CARRY_V);
-    ok = (uint8_t)(App_Robot_GetLoad() == LOAD_CARRY_V);
-    App_Robot_SetLoad(LOAD_EMPTY_V);
-    ok = (uint8_t)(ok && (App_Robot_GetLoad() == LOAD_EMPTY_V));
-    App_Selftest_Report("robot load state", ok);
 
     ok = (uint8_t)((App_Robot_GetModeName(APP_MODE_INIT_V) != 0) &&
                    (App_Robot_GetModeName(APP_MODE_COMP_AUTO_V) != 0));
@@ -390,7 +384,6 @@ static void App_Selftest_ModeGate(void)
     App_Robot_Init();
     App_Arm_Init();
     App_Remote_Init();
-    App_Robot_SetLoad(LOAD_EMPTY_V);
 
     /* INIT 模式按 A：不应触发 */
     BSP_Uart_TestInject(BSP_UART_REMOTE, s_rc_init_a, sizeof(s_rc_init_a));

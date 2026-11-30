@@ -187,9 +187,6 @@ void App_Auto_Init(void)
     s_last_light = VISION_LIGHT_UNKNOWN;
     s_yellow_ok = 0U;
     s_yellow_tick = 0U;
-
-    /* 出发时车上带着初始块，载荷状态由流程自己维护 */
-    App_Robot_SetLoad(LOAD_CARRY_V);
 }
 
 void App_Auto_Stop(void)
