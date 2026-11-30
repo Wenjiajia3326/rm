@@ -335,10 +335,10 @@ static void App_Selftest_Robot(void)
 }
 
 /**
- * @brief 校验机械臂动作守卫与停止
+ * @brief 校验机械臂动作与停止
  * @param  无
  * @return 无
- * @note   A/B 要求空载、C 要求携块、D 不限载荷；执行中忽略新请求；Stop 清动作
+ * @note   载荷守卫已随"夹爪改手动"删除；这里只验：能起、忙时忽略新请求、Stop 能清
  */
 static void App_Selftest_ArmGuard(void)
 {
@@ -347,24 +347,13 @@ static void App_Selftest_ArmGuard(void)
     App_Robot_Init();
     App_Arm_Init();
 
-    /* A 伸臂：要求空载，携块应被拒 */
-    App_Robot_SetLoad(LOAD_CARRY_V);
-    App_Arm_Set_Action(ARM_ACT_READY);
-    App_Selftest_Report("arm A needs empty", (App_Arm_IsBusy() == 0U) ? 1U : 0U);
-
-    /* C 放置：要求携块，空载应被拒 */
-    App_Robot_SetLoad(LOAD_EMPTY_V);
-    App_Arm_Set_Action(ARM_ACT_PLACE);
-    App_Selftest_Report("arm C needs block", (App_Arm_IsBusy() == 0U) ? 1U : 0U);
-
-    /* C 携块：接受 */
-    App_Robot_SetLoad(LOAD_CARRY_V);
-    App_Arm_Set_Action(ARM_ACT_PLACE);
-    App_Selftest_Report("arm C accepts block", (App_Arm_IsBusy() != 0U) ? 1U : 0U);
+    /* 夹取预备：应当被接受 */
+    App_Arm_Set_Action(ARM_ACT_PREPARE);
+    App_Selftest_Report("arm accepts prepare", (App_Arm_IsBusy() != 0U) ? 1U : 0U);
 
     /* 执行中再来一个请求：忽略，原动作不变 */
-    App_Arm_Set_Action(ARM_ACT_PICK);
-    ok = (uint8_t)((App_Arm_IsBusy() != 0U) && (App_Arm_GetAction() == ARM_ACT_PLACE));
+    App_Arm_Set_Action(ARM_ACT_STOW);
+    ok = (uint8_t)((App_Arm_IsBusy() != 0U) && (App_Arm_GetAction() == ARM_ACT_PREPARE));
     App_Selftest_Report("arm busy ignores new", ok);
 
     /* Stop：清动作，且不再算收纳 */
@@ -372,12 +361,21 @@ static void App_Selftest_ArmGuard(void)
     ok = (uint8_t)((App_Arm_IsBusy() == 0U) && (App_Arm_IsStowed() == 0U));
     App_Selftest_Report("arm stop clears", ok);
 
-    /* D 收回：不限载荷，携块也能进 */
-    App_Robot_SetLoad(LOAD_CARRY_V);
-    App_Arm_Set_Action(ARM_ACT_HOME);
-    App_Selftest_Report("arm D any load", (App_Arm_IsBusy() != 0U) ? 1U : 0U);
-
+    /* 安全位 / 收纳 / 槽位 都应被接受 */
+    App_Arm_Set_Action(ARM_ACT_SAFE);
+    ok = (uint8_t)(App_Arm_IsBusy() != 0U);
     App_Arm_Stop();
+
+    App_Arm_Set_Action(ARM_ACT_STOW);
+    ok = (uint8_t)((ok != 0U) && (App_Arm_IsBusy() != 0U));
+    App_Arm_Stop();
+
+    App_Arm_Set_Action(ARM_ACT_SLOT);
+    ok = (uint8_t)((ok != 0U) && (App_Arm_IsBusy() != 0U));
+    App_Arm_Stop();
+
+    App_Selftest_Report("arm accepts safe/stow/slot", ok);
+
     App_Robot_Init();
 }
 

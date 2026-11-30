@@ -81,10 +81,10 @@
 #define RC_STOP_RAMP_MS                 200U    ///< 摇杆归零/停车斜坡（ms）
 
 /* btn_low：动作键 + 旋转键（位定义） */
-#define RC_BTN_ARM_READY                0x01U   ///< A 伸臂准备（回收纳位→伸出）
-#define RC_BTN_ARM_PICK                 0x02U   ///< B 夹紧并抬起
-#define RC_BTN_ARM_HOME                 0x04U   ///< C 收回（丝印 C，收到收纳位）
-#define RC_BTN_ARM_PLACE                0x08U   ///< D 放置（丝印 D，下降+松开+后撤）
+#define RC_BTN_ARM_PREPARE              0x01U   ///< 夹取预备：任意态->安全位 → 伸臂态
+#define RC_BTN_ARM_STOW                 0x02U   ///< 收纳：任意态 → 收纳位
+#define RC_BTN_ARM_SAFE                 0x04U   ///< 安全位：任意态 → 垂直安全位
+#define RC_BTN_ARM_SLOT                 0x08U   ///< 槽位：循环切换并移到位
 #define RC_BTN_ROT_FAST_LEFT            0x10U   ///< 快速左旋（按住）；调试模式：选关节 1（底座）
 #define RC_BTN_ROT_FAST_RIGHT           0x20U   ///< 快速右旋（按住）；调试模式：选关节 2（下臂）
 #define RC_BTN_ROT_SLOW_LEFT            0x40U   ///< 精细左旋（按住）；调试模式：选关节 3（上臂）
@@ -147,6 +147,8 @@
 /* 主控比舵机启动快得多：上电后先等舵机自检完成，再发舵机指令。
  * 舵机上电自检约 200~500 ms，等太短会丢指令（表现为"上电/复位不初始化"）。 */
 #define ARM_BOOT_SETTLE_MS              600U
+
+#define ARM_SLOT_AMOUNT                 2U      ///< 槽位数量（TODO：机械确定后改这里）
 
 #define CHASSIS_LIMIT_STOW_PCT          100U    ///< 收纳位行驶
 #define CHASSIS_LIMIT_SAFE_PCT          70U     ///< 垂直安全位行驶（重心高，防侧倾）

@@ -37,17 +37,17 @@ typedef enum
 {
     ARM_ACT_FREE = 0,       /**< 空闲 */
 
-    /** A: 回收纳位+伸出（空载->空载） */
-    ARM_ACT_READY,
+    /** 夹取预备：安全位 → 伸臂态 */
+    ARM_ACT_PREPARE,
 
-    /** B: 下降+夹紧+抬起（空载->携块） */
-    ARM_ACT_PICK,
+    /** 安全位：任意态 → 垂直安全位 */
+    ARM_ACT_SAFE,
 
-    /** C: 下降+松开+后撤（携块->空载） */
-    ARM_ACT_PLACE,
+    /** 收纳：任意态 → 收纳位 */
+    ARM_ACT_STOW,
 
-    /** D: 抬直+折叠+放到底盘（空载->空载） */
-    ARM_ACT_HOME
+    /** 槽位：移到当前槽位的姿态（level 选槽，放入与取出共用） */
+    ARM_ACT_SLOT
 } ArmAction_t;
 
 /**
@@ -71,7 +71,7 @@ void App_Arm_Update(void);
 
 /**
  * @brief 请求执行一个动作
- * @param action 动作（ARM_ACT_READY / PICK / PLACE / HOME）
+ * @param action 动作（ARM_ACT_PREPARE / SAFE / STOW / SLOT）
  * @return 无
  * @note   执行中收到新请求会被忽略（打日志）；
  *         A/B 要求空载，C 要求携块，D 不限载荷，不满足则拒绝

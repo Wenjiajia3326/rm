@@ -84,54 +84,56 @@ static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2500U, 2150U, 2150U, 
  *  两个关节的绝对角之和恒定 -> 上臂倾角恒定 -> 夹爪保持水平（严格相等，非近似） */
 #define ARM_LINK_HEIGHT_ENABLE  1
 
-/* ===================== 动作表（脉宽待机械B 标定，未标定为 0） ===================== */
-/* 每个关节的顺序：{ 底座, 下臂, 上臂, 夹具 } */
+/* ===================== 动作表（脉宽 0 = 未标定，本段不发） =====================
+ * 每个关节的顺序：{ 底座, 下臂, 上臂, 夹具 }
+ *
+ * 标定阶段约定（2026-11-30 定）：
+ *   1. 一段只动一个关节，其余三个填 0 —— 出错最多只影响一个关节一小段；
+ *   2. 单段转角不超过 90°（≤667 脉宽），超了就拆成两段；
+ *   3. T 先给 400~600 ms，看得清为准；
+ *   4. 全部标定完，再把相邻且空间互不干涉的段合并。
+ *
+ * 全 0 时按任何动作键都不会有舵机动作（0 = 本段不发）。 */
 
-/* A: 回收纳位+伸出（空载->空载） */
-static const ArmSegment_t s_plan_ready[2] =
+/* 夹取预备：安全位 → 伸臂态 */
+static const ArmSegment_t s_plan_prepare[4] =
 {
-    { { 0U, 0U, 0U, 0U }, 600U },   /* 回收纳位 */
-    { { 0U, 0U, 0U, 0U }, 300U },   /* 伸出 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 待填 */
 };
 
-/* B: 下降+夹紧+抬起（空载->携块） */
-static const ArmSegment_t s_plan_pick[3] =
+/* 安全位：任意态 → 垂直安全位 */
+static const ArmSegment_t s_plan_safe[4] =
 {
-    { { 0U, 0U, 0U, 0U }, 600U },   /* 下降到抓取位 */
-    { { 0U, 0U, 0U, 0U }, 400U },   /* 夹紧 */
-    { { 0U, 0U, 0U, 0U }, 200U },   /* 抬起 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 待填 */
 };
 
-/* C: 下降+松开+后撤（携块->空载），一层 */
-static const ArmSegment_t s_plan_place_l1[3] =
+/* 收纳：任意态 → 收纳位（J2=770 / J3=2150） */
+static const ArmSegment_t s_plan_stow[4] =
 {
-    { { 0U, 0U, 0U, 0U }, 400U },   /* 下降到一层 */
-    { { 0U, 0U, 0U, 0U }, 200U },   /* 松开 */
-    { { 0U, 0U, 0U, 0U }, 300U },   /* 后撤 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 待填 */
 };
 
-/* C: 下降+松开+后撤（携块->空载），二层 */
-static const ArmSegment_t s_plan_place_l2[3] =
+/* 槽位 1：移到槽位姿态（放入与取出共用） */
+static const ArmSegment_t s_plan_slot_1[2] =
 {
-    { { 0U, 0U, 0U, 0U }, 400U },   /* 下降到二层 */
-    { { 0U, 0U, 0U, 0U }, 200U },   /* 松开 */
-    { { 0U, 0U, 0U, 0U }, 300U },   /* 后撤 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
 };
 
-/* C: 下降+松开+后撤（携块->空载），三层 */
-static const ArmSegment_t s_plan_place_l3[3] =
+/* 槽位 2 */
+static const ArmSegment_t s_plan_slot_2[2] =
 {
-    { { 0U, 0U, 0U, 0U }, 400U },   /* 下降到三层 */
-    { { 0U, 0U, 0U, 0U }, 200U },   /* 松开 */
-    { { 0U, 0U, 0U, 0U }, 300U },   /* 后撤 */
-};
-
-/* D: 抬直+折叠+放到底盘（空载->空载） */
-static const ArmSegment_t s_plan_home[3] =
-{
-    { { 0U, 0U, 0U, 0U }, 250U },   /* 抬直下臂 */
-    { { 0U, 0U, 0U, 0U }, 200U },   /* 上臂与下臂折叠 */
-    { { 0U, 0U, 0U, 0U }, 150U },   /* 放到底盘 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
 };
 
 /** 当前动作 */
@@ -155,11 +157,12 @@ static const char *App_Arm_ActionName(ArmAction_t action)
 {
     switch (action)
     {
-        case ARM_ACT_READY: return "READY";
-        case ARM_ACT_PICK:  return "PICK";
-        case ARM_ACT_PLACE: return "PLACE";
-        case ARM_ACT_HOME:  return "HOME";
-        case ARM_ACT_FREE:  return "FREE";
+        case ARM_ACT_FREE:    return "FREE";
+        case ARM_ACT_PREPARE: return "PREPARE";
+        case ARM_ACT_SAFE:    return "SAFE";
+        case ARM_ACT_STOW:    return "STOW";
+        case ARM_ACT_SLOT:    return "SLOT";
+        default:              return "?";
     }
 }
 
@@ -171,33 +174,27 @@ static const char *App_Arm_ActionName(ArmAction_t action)
  */
 static const ArmPlan_t *App_Arm_GetPlan(ArmAction_t action)
 {
-    static const ArmPlan_t plan_ready   = { s_plan_ready,   2U };
-    static const ArmPlan_t plan_pick    = { s_plan_pick,    3U };
-    static const ArmPlan_t plan_place_l1 = { s_plan_place_l1, 3U };
-    static const ArmPlan_t plan_place_l2 = { s_plan_place_l2, 3U };
-    static const ArmPlan_t plan_place_l3 = { s_plan_place_l3, 3U };
-    static const ArmPlan_t plan_home    = { s_plan_home,    3U };
+    static const ArmPlan_t plan_prepare = { s_plan_prepare, 4U };
+    static const ArmPlan_t plan_safe    = { s_plan_safe,    4U };
+    static const ArmPlan_t plan_stow    = { s_plan_stow,    4U };
+    static const ArmPlan_t plan_slot_1  = { s_plan_slot_1,  2U };
+    static const ArmPlan_t plan_slot_2  = { s_plan_slot_2,  2U };
 
     switch (action)
     {
-        case ARM_ACT_READY: return &plan_ready;
-        case ARM_ACT_PICK:  return &plan_pick;
-        case ARM_ACT_HOME:  return &plan_home;
+        case ARM_ACT_PREPARE: return &plan_prepare;
+        case ARM_ACT_SAFE:    return &plan_safe;
+        case ARM_ACT_STOW:    return &plan_stow;
 
-        case ARM_ACT_PLACE:
-            if (App_Robot_GetLevel() == 1U)
+        case ARM_ACT_SLOT:
+            if (App_Robot_GetLevel() >= 1U)
             {
-                return &plan_place_l2;
+                return &plan_slot_2;
             }
-
-            if (App_Robot_GetLevel() == 2U)
-            {
-                return &plan_place_l3;
-            }
-
-            return &plan_place_l1;
+            return &plan_slot_1;
 
         case ARM_ACT_FREE:
+        default:
             return 0;
     }
 }
@@ -230,33 +227,28 @@ static void App_Arm_SendSegment(const ArmSegment_t *segment)
  * @brief 动作结束：更新载荷状态并回到空闲
  * @param  无
  * @return 无
- * @note   B 抓取完成 -> 置携块；C 放置完成 -> 置空载
+ * @note   只更新姿态；载荷状态已随"夹爪改手动"删除
  */
 static void App_Arm_Renew_State(void)
 {
-    if (s_action == ARM_ACT_PICK)
-    {
-        App_Robot_SetLoad(LOAD_CARRY_V);
-    }
-    else if (s_action == ARM_ACT_PLACE)
-    {
-        App_Robot_SetLoad(LOAD_EMPTY_V);
-    }
-
     LOG("arm done: %s\r\n", App_Arm_ActionName(s_action));
 
     /* 姿态按"刚走完的动作"推断 */
-    if (s_action == ARM_ACT_HOME)
+    if (s_action == ARM_ACT_STOW)
     {
         s_pose = ARM_POSE_STOW;
     }
-    else if (s_action == ARM_ACT_READY)
+    else if (s_action == ARM_ACT_SAFE)
     {
-        s_pose = ARM_POSE_EXTENDED;     /* 伸出走完 = 伸臂态（抓取/放置位） */
+        s_pose = ARM_POSE_SAFE;
+    }
+    else if (s_action == ARM_ACT_PREPARE)
+    {
+        s_pose = ARM_POSE_EXTENDED;     /* 夹取预备走完 = 伸臂态（取/放位） */
     }
     else
     {
-        s_pose = ARM_POSE_OTHER;      /* 取/放做完，臂在半路 */
+        s_pose = ARM_POSE_OTHER;        /* 槽位动作做完，臂在槽位附近 */
     }
 
     s_action = ARM_ACT_FREE;
@@ -349,7 +341,6 @@ void App_Arm_Update(void)
 
 void App_Arm_Set_Action(ArmAction_t action)
 {
-    uint8_t load;
     const ArmPlan_t *plan;
 
     if (s_action != ARM_ACT_FREE)
@@ -365,25 +356,7 @@ void App_Arm_Set_Action(ArmAction_t action)
         return;
     }
 
-    /* 守卫：A/B 要求空载；C 要求携块；D 收回不限载荷（携块也要收进隧道包络） */
-    load = App_Robot_GetLoad();
-
-    if (action == ARM_ACT_PLACE)
-    {
-        if (load != LOAD_CARRY_V)
-        {
-            LOG("arm: place needs block\r\n");
-            return;
-        }
-    }
-    else if (action != ARM_ACT_HOME)
-    {
-        if (load != LOAD_EMPTY_V)
-        {
-            LOG("arm: %s needs empty\r\n", App_Arm_ActionName(action));
-            return;
-        }
-    }
+    /* 载荷守卫已删除：夹爪改手动后主控无法知道有无携块 */
 
     s_action = action;
     s_plan = plan;
