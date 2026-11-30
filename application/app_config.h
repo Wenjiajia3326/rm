@@ -148,10 +148,11 @@
  * 舵机上电自检约 200~500 ms，等太短会丢指令（表现为"上电/复位不初始化"）。 */
 #define ARM_BOOT_SETTLE_MS              600U
 
-#define CHASSIS_LIMIT_NORMAL_PCT        100U    ///< 收纳态行驶
-#define CHASSIS_LIMIT_ARM_OUT_PCT       50U     ///< 臂伸出时行驶
-#define CHASSIS_LIMIT_CARRY_PCT         70U     ///< 携块运输
-#define CHASSIS_LIMIT_ACTION_PCT        0U      ///< 抓放动作进行中：禁止行驶
+#define CHASSIS_LIMIT_STOW_PCT          100U    ///< 收纳位行驶
+#define CHASSIS_LIMIT_SAFE_PCT          70U     ///< 垂直安全位行驶（重心高，防侧倾）
+#define CHASSIS_LIMIT_EXTENDED_PCT      80U     ///< 伸臂态行驶（已知姿态，实测安全）
+#define CHASSIS_LIMIT_UNKNOWN_PCT       50U     ///< 姿态不明（上电中位 / 停在半路）
+#define CHASSIS_LIMIT_ACTION_PCT        0U      ///< 动作进行中：禁止行驶（当前由 drive_ok 关断）
 
 /* ===================== 八、调度与任务（owner：电控B） ===================== */
 #define APP_ROBOT_PERIOD_MS             10U     ///< 状态机/仲裁主环周期

@@ -218,20 +218,26 @@ void StartRobotTask(void *argument)
         if ((drive_ok != 0U) &&
             ((mode == APP_MODE_COMP_MANUAL_V) || (mode == APP_MODE_CHASSIS_DEBUG_V)))
         {
-            // 互锁限速：收纳空载 100%，臂未收纳 50%，携块 70%，同时满足取小。
-            // 动作进行中已由 drive_ok 直接关掉，不在这里。
-            drive_scale = (float)CHASSIS_LIMIT_NORMAL_PCT / 100.0f;
-
-            if (App_Arm_IsStowed() == 0U)
+            // 互锁限速：按机械臂姿态分档，动作执行中已由 drive_ok 直接关掉。
+            // 载荷维度已取消 —— 夹爪改手动后主控不知道有没有携块。
+            switch (App_Arm_GetPose())
             {
-                drive_scale = APP_MIN(drive_scale,
-                                      (float)CHASSIS_LIMIT_ARM_OUT_PCT / 100.0f);
-            }
+                case ARM_POSE_STOW:
+                    drive_scale = (float)CHASSIS_LIMIT_STOW_PCT / 100.0f;
+                    break;
 
-            if (App_Robot_GetLoad() == LOAD_CARRY_V)
-            {
-                drive_scale = APP_MIN(drive_scale,
-                                      (float)CHASSIS_LIMIT_CARRY_PCT / 100.0f);
+                case ARM_POSE_SAFE:
+                    drive_scale = (float)CHASSIS_LIMIT_SAFE_PCT / 100.0f;
+                    break;
+
+                case ARM_POSE_EXTENDED:
+                    drive_scale = (float)CHASSIS_LIMIT_EXTENDED_PCT / 100.0f;
+                    break;
+
+                case ARM_POSE_OTHER:
+                default:
+                    drive_scale = (float)CHASSIS_LIMIT_UNKNOWN_PCT / 100.0f;
+                    break;
             }
 
             manual_target.vx = (float)App_Remote_GetVx() * CHASSIS_MAX_LINEAR_MPS * drive_scale / 100.0f;
