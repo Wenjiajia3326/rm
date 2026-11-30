@@ -28,6 +28,15 @@ static uint8_t s_vision_ok;
 /** 相机正常：心跳里的 state.bit0 */
 static uint8_t s_camera_ok;
 
+/** 帧率字段有效：心跳里的 state.bit1 */
+static uint8_t s_fps_valid;
+
+/** 视觉软件主版本：心跳里的 state.bit2..4（V2 = 2） */
+static uint8_t s_software_version;
+
+/** 灯色有效期（ms）：取帧里的 ttl 字段，单位 50 ms */
+static uint16_t s_light_ttl_ms;
+
 /** seq 诊断用：上一帧序号 / 是否已建立基准 */
 static uint8_t s_last_seq;
 static uint8_t s_have_seq;
@@ -94,6 +103,13 @@ static void App_Vision_HandleLight(const VisionFrame_t *frame, uint32_t now)
 
     s_light = frame->vision_light;
     s_light_tick = now;
+
+    /* 有效期跟着视觉走：ttl 单位 50 ms；没填（0）时退回默认值 */
+    s_light_ttl_ms = (uint16_t)((uint16_t)frame->vision_ttl_50ms * 50U);
+    if (s_light_ttl_ms == 0U)
+    {
+        s_light_ttl_ms = VISION_MSG_TTL_MS;
+    }
 }
 
 /**
@@ -110,7 +126,10 @@ static void App_Vision_HandleHeartbeat(const VisionFrame_t *frame, uint32_t now)
 
     s_heartbeat_tick = now;
 
-    camera = (uint8_t)(frame->vision_state & 0x01U);
+    camera = (uint8_t)(((frame->vision_state & VISION_STATE_ONLINE) != 0U) ? 1U : 0U);
+    s_fps_valid = (uint8_t)(((frame->vision_state & VISION_STATE_FPS_VALID) != 0U) ? 1U : 0U);
+    s_software_version = (uint8_t)((frame->vision_state & VISION_STATE_VERSION_MASK)
+                                   >> VISION_STATE_VERSION_SHIFT);
 
     if (s_vision_ok == 0U)
     {
@@ -120,7 +139,8 @@ static void App_Vision_HandleHeartbeat(const VisionFrame_t *frame, uint32_t now)
         Vision_ResetSeqExpectation();
         s_have_seq = 0U;
 
-        LOG("vision online (camera=%u fps=%u)\r\n", s_camera_ok, frame->vision_fps);
+        LOG("vision online (camera=%u fps=%u fps_ok=%u ver=%u)\r\n",
+            s_camera_ok, frame->vision_fps, s_fps_valid, s_software_version);
         return;
     }
 
@@ -152,7 +172,7 @@ static void App_Vision_CheckTimeouts(uint32_t now)
     /* 灯色时效：过期即视为没看见 */
     if (s_light != 0U)
     {
-        if ((now - s_light_tick) > VISION_MSG_TTL_MS)
+        if ((now - s_light_tick) > (uint32_t)s_light_ttl_ms)
         {
             s_light = 0U;
         }

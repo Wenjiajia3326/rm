@@ -59,6 +59,12 @@
 #define VISION_CONF_MIN                 75U     ///< 置信度阈值（0-100，视觉C 确认）
 #define VISION_MSG_TTL_MS               200U    ///< 消息有效期（ms）
 #define VISION_HB_TIMEOUT_MS            3000U   ///< 心跳超时（ms）
+
+/* 心跳 state 位（视觉 V2.0 起启用高位，帧长仍是 2 字节） */
+#define VISION_STATE_ONLINE             0x01U   ///< bit0：视觉在跑
+#define VISION_STATE_FPS_VALID          0x02U   ///< bit1：fps 字段有效
+#define VISION_STATE_VERSION_SHIFT      2U      ///< bit2..4：软件主版本号
+#define VISION_STATE_VERSION_MASK       0x1CU   ///< 取版本用的掩码
 #define VISION_ERROR_FRAME_MAX          10U     ///< 连续错误帧上限，超过判链路异常
 
 /* ===================== 三、遥控参数（owner：电控B） ===================== */
