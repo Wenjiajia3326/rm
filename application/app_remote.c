@@ -223,24 +223,28 @@ static void App_Remote_HandleArmKeys(uint8_t pressed)
         return;
     }
 
-    if ((pressed & RC_BTN_ARM_READY) != 0U)
+    if ((pressed & RC_BTN_ARM_PREPARE) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_READY);
+        App_Arm_Set_Action(ARM_ACT_PREPARE);
     }
 
-    if ((pressed & RC_BTN_ARM_PICK) != 0U)
+    if ((pressed & RC_BTN_ARM_STOW) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_PICK);
+        App_Arm_Set_Action(ARM_ACT_STOW);
     }
 
-    if ((pressed & RC_BTN_ARM_PLACE) != 0U)
+    if ((pressed & RC_BTN_ARM_SAFE) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_PLACE);
+        App_Arm_Set_Action(ARM_ACT_SAFE);
     }
 
-    if ((pressed & RC_BTN_ARM_HOME) != 0U)
+    if ((pressed & RC_BTN_ARM_SLOT) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_HOME);
+        /* 每按一次切到下一个槽位，并直接移到该槽位姿态 */
+        uint8_t slot = (uint8_t)((App_Robot_GetLevel() + 1U) % ARM_SLOT_AMOUNT);
+
+        App_Robot_SetLevel(slot);
+        App_Arm_Set_Action(ARM_ACT_SLOT);
     }
 }
 

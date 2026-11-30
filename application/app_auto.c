@@ -53,6 +53,7 @@ const char *App_Auto_Get_StepName(AutoStep_t step)
         case AUTO_STEP_TUNNEL: return "TUNNEL";
         case AUTO_STEP_LINE2:  return "LINE2";
         case AUTO_STEP_PLACE:  return "PLACE";
+        case AUTO_STEP_GRIP_OPEN: return "GRIP_OPEN";
         case AUTO_STEP_DONE:   return "DONE";
         case AUTO_STEP_FAIL:   return "FAIL";
     }
@@ -141,12 +142,22 @@ static void App_Auto_EnterStep(AutoStep_t step)
             break;
 
         case AUTO_STEP_PLACE:
-            App_Arm_Set_Action(ARM_ACT_PLACE);
+            App_Arm_Set_Action(ARM_ACT_SLOT);
 
             /* 动作没启动（载荷不对或臂正忙）就当场判失败，不干等超时 */
             if (App_Arm_IsBusy() == 0U)
             {
                 App_Auto_Fail("place rejected");
+                return;
+            }
+            break;
+
+        case AUTO_STEP_GRIP_OPEN:
+            App_Arm_Set_Action(ARM_ACT_GRIP_OPEN);
+
+            if (App_Arm_IsBusy() == 0U)
+            {
+                App_Auto_Fail("grip open rejected");
                 return;
             }
             break;
@@ -285,11 +296,22 @@ void App_Auto_Update(void)
         case AUTO_STEP_PLACE:
             if (App_Arm_IsBusy() == 0U)
             {
-                App_Auto_EnterStep(AUTO_STEP_DONE);
+                App_Auto_EnterStep(AUTO_STEP_GRIP_OPEN);
             }
             else if (App_Auto_Timeout(AUTO_TIMEOUT_ARM_MS) != 0U)
             {
                 App_Auto_Fail("place timeout");
+            }
+            break;
+
+        case AUTO_STEP_GRIP_OPEN:
+            if (App_Arm_IsBusy() == 0U)
+            {
+                App_Auto_EnterStep(AUTO_STEP_DONE);
+            }
+            else if (App_Auto_Timeout(AUTO_TIMEOUT_ARM_MS) != 0U)
+            {
+                App_Auto_Fail("grip open timeout");
             }
             break;
 

@@ -47,7 +47,10 @@ typedef enum
     ARM_ACT_STOW,
 
     /** 槽位：移到当前槽位的姿态（level 选槽，放入与取出共用） */
-    ARM_ACT_SLOT
+    ARM_ACT_SLOT,
+
+    /** 张开夹爪：把夹具开到全开位（自动流程放块用；脉宽待标定） */
+    ARM_ACT_GRIP_OPEN
 } ArmAction_t;
 
 /**

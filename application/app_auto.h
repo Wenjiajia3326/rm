@@ -20,7 +20,9 @@ typedef enum
     AUTO_STEP_LIGHT,      /**< A04 等绿灯 */
     AUTO_STEP_TUNNEL,     /**< A05 过隧道 */
     AUTO_STEP_LINE2,      /**< A06 第二段循迹 */
-    AUTO_STEP_PLACE,      /**< A07 建筑区放初始块 */
+    AUTO_STEP_PLACE,      /**< A07 移到槽位 */
+
+    AUTO_STEP_GRIP_OPEN,  /**< A07 张开夹爪把块放下 */
     AUTO_STEP_DONE,       /**< 流程结束 */
     AUTO_STEP_FAIL        /**< 超时或启动被拒，已停车 */
 } AutoStep_t;

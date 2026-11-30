@@ -136,6 +136,12 @@ static const ArmSegment_t s_plan_slot_2[2] =
     { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
 };
 
+/* 张开夹爪：只动夹具（自动流程放块用）；段 1 的 J4 填"全开"脉宽 */
+static const ArmSegment_t s_plan_grip_open[1] =
+{
+    { { 0U, 0U, 0U, 0U }, 400U },
+};
+
 /** 当前动作 */
 static ArmAction_t s_action;
 
@@ -162,6 +168,7 @@ static const char *App_Arm_ActionName(ArmAction_t action)
         case ARM_ACT_SAFE:    return "SAFE";
         case ARM_ACT_STOW:    return "STOW";
         case ARM_ACT_SLOT:    return "SLOT";
+        case ARM_ACT_GRIP_OPEN: return "GRIP_OPEN";
         default:              return "?";
     }
 }
@@ -179,12 +186,14 @@ static const ArmPlan_t *App_Arm_GetPlan(ArmAction_t action)
     static const ArmPlan_t plan_stow    = { s_plan_stow,    4U };
     static const ArmPlan_t plan_slot_1  = { s_plan_slot_1,  2U };
     static const ArmPlan_t plan_slot_2  = { s_plan_slot_2,  2U };
+    static const ArmPlan_t plan_grip_open = { s_plan_grip_open, 1U };
 
     switch (action)
     {
         case ARM_ACT_PREPARE: return &plan_prepare;
         case ARM_ACT_SAFE:    return &plan_safe;
         case ARM_ACT_STOW:    return &plan_stow;
+        case ARM_ACT_GRIP_OPEN: return &plan_grip_open;
 
         case ARM_ACT_SLOT:
             if (App_Robot_GetLevel() >= 1U)
@@ -233,8 +242,12 @@ static void App_Arm_Renew_State(void)
 {
     LOG("arm done: %s\r\n", App_Arm_ActionName(s_action));
 
-    /* 姿态按"刚走完的动作"推断 */
-    if (s_action == ARM_ACT_STOW)
+    /* 姿态按"刚走完的动作"推断；只动夹具的动作不改变姿态 */
+    if (s_action == ARM_ACT_GRIP_OPEN)
+    {
+        /* 夹具动作，臂没挪，姿态保持 */
+    }
+    else if (s_action == ARM_ACT_STOW)
     {
         s_pose = ARM_POSE_STOW;
     }
