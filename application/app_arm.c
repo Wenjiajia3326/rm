@@ -58,8 +58,8 @@ static uint32_t s_debug_log_tick;
 /** 本次上电第一次动：用长 T 慢慢蹭 */
 static uint8_t s_debug_first_flag;
 
-/** 1 = 按约定在收纳位；上电先按"伸出"处理（保守） */
-static uint8_t s_arm_stowed;
+/** 当前姿态：按"最后完成的动作"推出，未实测 */
+static ArmPose_t s_pose;
 
 
 /** 按关节的软限位（脉宽）：{ 底座, 下臂, 上臂, 夹爪 }
@@ -245,8 +245,19 @@ static void App_Arm_Renew_State(void)
 
     LOG("arm done: %s\r\n", App_Arm_ActionName(s_action));
 
-    /* 约定：只有走完 D 才算回到收纳位 */
-    s_arm_stowed = (s_action == ARM_ACT_HOME) ? 1U : 0U;
+    /* 姿态按"刚走完的动作"推断 */
+    if (s_action == ARM_ACT_HOME)
+    {
+        s_pose = ARM_POSE_STOW;
+    }
+    else if (s_action == ARM_ACT_READY)
+    {
+        s_pose = ARM_POSE_EXTENDED;     /* 伸出走完 = 伸臂态（抓取/放置位） */
+    }
+    else
+    {
+        s_pose = ARM_POSE_OTHER;      /* 取/放做完，臂在半路 */
+    }
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
@@ -270,7 +281,7 @@ void App_Arm_Init(void)
     s_step = 0U;
     s_step_tick = 0U;
 
-    s_arm_stowed = 0U;          /* 上电位置未知，按伸出处理 */
+    s_pose = ARM_POSE_OTHER;  /* 上电回中位 1500，不属于三姿态 */
     s_debug_select_joint = (uint8_t)ARM_JOINT_NUM;
     s_debug_acc = 0;
     s_debug_first_flag = 1U;
@@ -396,7 +407,12 @@ ArmAction_t App_Arm_GetAction(void)
 
 uint8_t App_Arm_IsStowed(void)
 {
-    return s_arm_stowed;
+    return (uint8_t)((s_pose == ARM_POSE_STOW) ? 1U : 0U);
+}
+
+ArmPose_t App_Arm_GetPose(void)
+{
+    return s_pose;
 }
 
 
@@ -407,7 +423,7 @@ void App_Arm_Stop(void)
     if (s_action != ARM_ACT_FREE)
     {
         LOG("arm stop: %s\r\n", App_Arm_ActionName(s_action));
-        s_arm_stowed = 0U;      /* 停在半路，按伸出处理 */
+        s_pose = ARM_POSE_OTHER;  /* 停在半路 */
     }
 
     s_action = ARM_ACT_FREE;
@@ -492,7 +508,7 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
 
     s_pulse[s_debug_select_joint] = (uint16_t)pulse;
     s_last_pulse[s_debug_select_joint] = (uint16_t)pulse;
-    s_arm_stowed = 0U;                  /* 推过脉宽，不再算收纳 */
+    s_pose = ARM_POSE_OTHER;          /* 推过脉宽，已不在三姿态 */
 
     Servo_Move(s_servo_id[s_debug_select_joint], (uint16_t)pulse, time_ms);
 

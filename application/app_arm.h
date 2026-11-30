@@ -22,6 +22,16 @@ typedef enum
     ARM_JOINT_NUM
 } ArmJoint_t;
 
+/** 机械臂姿态（按"最后完成的动作"推出来的，不是实测角度） */
+typedef enum
+{
+    ARM_POSE_OTHER = 0,     /**< 不在三个已知姿态里：上电中位 1500 / 停在半路 / 动作中 */
+    ARM_POSE_STOW,          /**< 收纳位：可全速行驶 */
+    ARM_POSE_SAFE,          /**< 垂直安全位：重心高，限速行驶 */
+    ARM_POSE_EXTENDED,      /**< 伸臂态（= 抓取/放置位）：最不稳，最低限速 */
+    ARM_POSE_NUM
+} ArmPose_t;
+
 /** 机构动作（对应手柄 A/B/C/D 键） */
 typedef enum
 {
@@ -95,6 +105,14 @@ void App_Arm_Stop(void);
  *         只用于互锁限速，不能当安全判据
  */
 uint8_t App_Arm_IsStowed(void);
+
+/**
+ * @brief 查询当前姿态
+ * @param  无
+ * @return ArmPose_t
+ * @note   供互锁限速用；ARM_POSE_OTHER 按最保守处理
+ */
+ArmPose_t App_Arm_GetPose(void);
 
 
 /**
