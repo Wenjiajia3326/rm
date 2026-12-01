@@ -184,7 +184,7 @@ static const char *App_Arm_ActionName(ArmAction_t action)
  * @brief 取动作对应的分段表
  * @param action 动作
  * @return 分段表指针；ARM_ACT_FREE 返回 0
- * @note   C 动作按当前高度档（App_Robot_GetLevel）选一层/二层/三层表
+ * @note   槽位动作按当前槽位（App_Robot_GetSlot）选表
  */
 static const ArmPlan_t *App_Arm_GetPlan(ArmAction_t action)
 {
@@ -203,7 +203,7 @@ static const ArmPlan_t *App_Arm_GetPlan(ArmAction_t action)
         case ARM_ACT_GRIP_OPEN: return &plan_grip_open;
 
         case ARM_ACT_SLOT:
-            if (App_Robot_GetLevel() >= 1U)
+            if (App_Robot_GetSlot() >= 1U)
             {
                 return &plan_slot_2;
             }
@@ -428,6 +428,11 @@ void App_Arm_Stop(void)
     s_debug_accumulator = 0;
     s_debug_select_joint = (uint8_t)ARM_JOINT_NUM;   /* 停掉就取消选中，下次进调试要重新选 */
 
+    /* 单控也一并清掉：急停/失联后再推杆不该直接动某个关节 */
+    s_single_joint = ARM_JOINT_NUM;
+    s_stick_accumulator_up_down = 0;
+    s_stick_accumulator_left_right = 0;
+
     /* 停在当前位置：不读回角度，靠舵机自身的 PDST 保持 */
     for (joint = 0U; joint < (uint8_t)ARM_JOINT_NUM; joint++)
     {
@@ -469,7 +474,12 @@ static void App_Arm_Jog_Joint(ArmJoint_t joint, int16_t delta)
 
     s_pulse[joint] = (uint16_t)pulse;
     s_last_pulse[joint] = (uint16_t)pulse;
-    s_pose = ARM_POSE_OTHER;    /* 手推过就不在任何标准姿态 */
+
+    /* 只有动了臂（1/2/3 号）才让姿态失效；夹爪开合不改变臂的姿态 */
+    if (joint != ARM_JOINT_GRIP)
+    {
+        s_pose = ARM_POSE_OTHER;
+    }
 
     Servo_Move(s_servo_id[joint], (uint16_t)pulse, ARM_DEBUG_T_COARSE_MS);
 }

@@ -14,6 +14,9 @@
 /** 前后目标量（-100~100，+ 为前） */
 static int8_t s_vx;
 
+/** 软件急停锁存：1 = 锁存中，期间忽略帧里的 mode 与全部操作 */
+static uint8_t s_estop_latched;
+
 /** 右杆上下：默认管高度，单控时管选中的关节 */
 static int8_t s_vx2;
 
@@ -64,6 +67,7 @@ static void App_Remote_StopMotion(void)
     s_vy = 0;
     s_vx2 = 0;
     s_vy2 = 0;
+    s_estop_latched = 0U;
     s_wz = 0;
 }
 
@@ -166,24 +170,6 @@ static void App_Remote_HandleFineKey(uint8_t pressed)
 }
 
 /**
- * @brief 处理急停键（按下沿触发）
- * @param pressed 本帧新按下的高 8 键位图
- * @return 无
- * @note   这是软件备份：硬件急停是独立回路。收到后立刻停车并回初始模式。
- */
-static void App_Remote_HandleEstop(uint8_t pressed)
-{
-    if ((pressed & RC_BTN_ESTOP) == 0U)
-    {
-        return;
-    }
-
-    App_Remote_StopMotion();
-    App_Robot_ApplyMode(APP_MODE_INIT_V);
-    LOG("ESTOP (software)\r\n");
-}
-
-/**
  * @brief 调试模式下用旋转四键直选关节
  * @param pressed 本帧新按下的低 8 键位图
  * @return 无
@@ -279,9 +265,9 @@ static void App_Remote_HandleArmKeys(uint8_t pressed)
     if ((pressed & RC_BTN_ARM_SLOT) != 0U)
     {
         /* 每按一次切到下一个槽位，并直接移到该槽位姿态 */
-        uint8_t slot = (uint8_t)((App_Robot_GetLevel() + 1U) % ARM_SLOT_AMOUNT);
+        uint8_t slot = (uint8_t)((App_Robot_GetSlot() + 1U) % ARM_SLOT_AMOUNT);
 
-        App_Robot_SetLevel(slot);
+        App_Robot_SetSlot(slot);
         App_Arm_Set_Action(ARM_ACT_SLOT);
     }
 }
@@ -296,9 +282,32 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
     uint8_t pressed_low;
     uint8_t pressed_high;
 
+    /* 软件急停优先：锁存期间丢弃整帧，连 mode 也不应用。
+     * 否则手柄一直发 mode=2，下一帧就把手动模式写回来，急停等于没按。 */
+    if ((data->btn_high & RC_BTN_ESTOP) != 0U)
+    {
+        if (s_estop_latched == 0U)
+        {
+            s_estop_latched = 1U;
+            App_Remote_StopMotion();
+            App_Robot_ApplyMode(APP_MODE_INIT_V);
+            LOG("ESTOP latched\r\n");
+        }
+
+        s_prev_btn_low = data->btn_low;
+        s_prev_btn_high = data->btn_high;
+        return;
+    }
+
+    if (s_estop_latched != 0U)
+    {
+        s_estop_latched = 0U;
+        LOG("ESTOP released\r\n");
+    }
+
     /* 状态字段：直接应用（值不变也无害） */
     App_Robot_ApplyMode(data->mode);
-    App_Robot_SetLevel(data->level);
+    App_Robot_SetSlot(data->slot);
     /* 摇杆与旋转 */
     App_Remote_ApplyStick(data->vx, data->vy);
     s_vx2 = data->vx2;                  /* 右杆上下 */
@@ -310,7 +319,6 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
     pressed_high = (uint8_t)(data->btn_high & (uint8_t)(~s_prev_btn_high));
 
     App_Remote_HandleFineKey(pressed_high);
-    App_Remote_HandleEstop(pressed_high);
     App_Remote_HandleSingleKeys(pressed_high);
 
     if (App_Robot_GetMode() == APP_MODE_ARM_DEBUG_V)
