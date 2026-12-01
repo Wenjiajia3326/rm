@@ -16,13 +16,14 @@
 #define REMOTE_OFFSET_VX        5U
 #define REMOTE_OFFSET_VY        6U
 #define REMOTE_OFFSET_VX2       7U
-#define REMOTE_OFFSET_BTN_LOW   8U
-#define REMOTE_OFFSET_BTN_HIGH  9U
-#define REMOTE_OFFSET_MODE      10U
-#define REMOTE_OFFSET_TERRAIN   11U
-#define REMOTE_OFFSET_LEVEL     12U
-#define REMOTE_OFFSET_SEQ       13U
-#define REMOTE_OFFSET_CRC       14U
+#define REMOTE_OFFSET_VY2       8U
+#define REMOTE_OFFSET_BTN_LOW   9U
+#define REMOTE_OFFSET_BTN_HIGH  10U
+#define REMOTE_OFFSET_MODE      11U
+#define REMOTE_OFFSET_TERRAIN   12U
+#define REMOTE_OFFSET_LEVEL     13U
+#define REMOTE_OFFSET_SEQ       14U
+#define REMOTE_OFFSET_CRC       15U
 
 /** 上一帧序号 */
 static uint8_t s_last_seq;
@@ -150,6 +151,7 @@ uint8_t Remote_GetFrame(RemoteData_t *out)
         /* 有效帧：按偏移填入结构体 */
         data.vx       = (int8_t)BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_VX);
         data.vy       = (int8_t)BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_VY);
+        data.vy2      = (int8_t)BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_VY2);
         data.btn_low  = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_BTN_LOW);
         data.btn_high = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_BTN_HIGH);
         data.mode     = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_MODE);

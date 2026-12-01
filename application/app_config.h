@@ -44,9 +44,9 @@
 #define APP_FRAME_LEN_VISION_ROUTE      10U     ///< 选路帧
 #define APP_FRAME_LEN_VISION_LIGHT       10U     ///< 灯色帧
 #define APP_FRAME_LEN_VISION_HB         8U      ///< 心跳帧（AA 55 01 12 02 state fps CRC）
-#define APP_FRAME_LEN_REMOTE            15U     ///< 遥控帧（V2.0：15 字节，vx2 替换 load）
-#define APP_FRAME_LEN_REMOTE_DATA       9U      ///< 数据段：vx/vy/vx2/btn_low/btn_high/mode/terrain/level/seq
-#define APP_FRAME_RC_CRC_SPAN           12U     ///< 遥控 CRC 覆盖偏移 2~13 共 12 字节（V2.0）
+#define APP_FRAME_LEN_REMOTE            16U     ///< 遥控帧（V2.0：16 字节，删 load、加右杆两轴）
+#define APP_FRAME_LEN_REMOTE_DATA       10U     ///< 数据段：vx/vy/vx2/vy2/btn_low/btn_high/mode/terrain/level/seq
+#define APP_FRAME_RC_CRC_SPAN           13U     ///< 遥控 CRC 覆盖偏移 2~14 共 13 字节（V2.0）
 
 /* 视觉数据字段取值 */
 #define VISION_ROUTE_INVALID            0U      ///< route = 0 表示没看见
@@ -90,9 +90,15 @@
 #define RC_BTN_ROT_SLOW_LEFT            0x40U   ///< 精细左旋（按住）；调试模式：选关节 3（上臂）
 #define RC_BTN_ROT_SLOW_RIGHT           0x80U   ///< 精细右旋（按住）；调试模式：选关节 4（夹爪）
 
-/* btn_high：仅 2 个功能键，其余 6 位预留 */
+/* btn_high：功能键 + 单控选择
+ *   bit0 精细 / bit1 急停 / bit2~4 单控 1~3 号 / bit5 退出单控 / bit6~7 预留
+ *   4 号（夹爪）不单列：默认模式下由右杆左右控制 */
 #define RC_BTN_FINE_MODE                0x01U   ///< 精细/修正切换（即时生效）；调试模式：粗调/细调
 #define RC_BTN_ESTOP                    0x02U   ///< 急停（软件备份，硬件急停独立）
+#define RC_BTN_SINGLE_J1                0x04U   ///< 单控 1 号（底座）
+#define RC_BTN_SINGLE_J2                0x08U   ///< 单控 2 号（下臂）
+#define RC_BTN_SINGLE_J3                0x10U   ///< 单控 3 号（上臂）
+#define RC_BTN_SINGLE_EXIT              0x20U   ///< 退出单控，回到默认（高度 + 夹爪）
 
 /* ===================== 自动流程（owner：电控B） ===================== */
 #define APP_AUTO_LAP_ENABLE             1       ///< 自动阶段是否绕圈：1=绕 / 0=不绕
