@@ -50,7 +50,7 @@ static uint16_t s_last_pulse[ARM_JOINT_NUM];
 static uint8_t s_debug_select_joint;
 
 /** 不足 1 脉宽的部分（单位：脉宽的 1/100） */
-static int16_t s_debug_acc;
+static int16_t s_debug_accumulator;
 
 /** 调试推脉宽时的日志节流时刻（毫秒），避免每帧刷屏 */
 static uint32_t s_debug_log_tick;
@@ -60,6 +60,13 @@ static uint8_t s_debug_first_flag;
 
 /** 当前姿态：按"最后完成的动作"推出，未实测 */
 static ArmPose_t s_pose;
+
+/** 单控关节：ARM_JOINT_NUM = 默认模式（右杆管高度 + 夹爪） */
+static ArmJoint_t s_single_joint = ARM_JOINT_NUM;
+
+/** 手轮累加器：把 -100~100 的杆量换成脉宽步进 */
+static int16_t s_stick_accumulator_up_down;
+static int16_t s_stick_accumulator_left_right;
 
 
 /** 按关节的软限位（脉宽）：{ 底座, 下臂, 上臂, 夹爪 }
@@ -287,8 +294,11 @@ void App_Arm_Init(void)
     s_step_tick = 0U;
 
     s_pose = ARM_POSE_OTHER;  /* 上电回中位 1500，不属于三姿态 */
+    s_single_joint = ARM_JOINT_NUM;
+    s_stick_accumulator_up_down = 0;
+    s_stick_accumulator_left_right = 0;
     s_debug_select_joint = (uint8_t)ARM_JOINT_NUM;
-    s_debug_acc = 0;
+    s_debug_accumulator = 0;
     s_debug_first_flag = 1U;
 
     /* 按 ARM_BOOT_TORQUE_ENABLE 决定：上电锁定到 1500（便于标定）或释力（更安全） */
@@ -415,7 +425,7 @@ void App_Arm_Stop(void)
     s_action = ARM_ACT_FREE;
     s_plan = 0;
     s_step = 0U;
-    s_debug_acc = 0;
+    s_debug_accumulator = 0;
     s_debug_select_joint = (uint8_t)ARM_JOINT_NUM;   /* 停掉就取消选中，下次进调试要重新选 */
 
     /* 停在当前位置：不读回角度，靠舵机自身的 PDST 保持 */
@@ -425,10 +435,115 @@ void App_Arm_Stop(void)
     }
 }
 
+/**
+ * @brief 单关节步进：按关节限位夹取后发一条指令
+ * @param joint  关节
+ * @param delta  脉宽增量
+ * @return 无
+ * @note  增量由调用方限幅，本函数不再重复限幅
+ */
+static void App_Arm_Jog_Joint(ArmJoint_t joint, int16_t delta)
+{
+    int16_t pulse;
+
+    if (delta == 0)
+    {
+        return;
+    }
+
+    pulse = (int16_t)s_pulse[joint] + delta;
+
+    if (pulse > (int16_t)s_joint_pulse_max[joint])
+    {
+        pulse = (int16_t)s_joint_pulse_max[joint];
+    }
+    else if (pulse < (int16_t)s_joint_pulse_min[joint])
+    {
+        pulse = (int16_t)s_joint_pulse_min[joint];
+    }
+
+    if (pulse == (int16_t)s_pulse[joint])
+    {
+        return;             /* 已经顶到限位 */
+    }
+
+    s_pulse[joint] = (uint16_t)pulse;
+    s_last_pulse[joint] = (uint16_t)pulse;
+    s_pose = ARM_POSE_OTHER;    /* 手推过就不在任何标准姿态 */
+
+    Servo_Move(s_servo_id[joint], (uint16_t)pulse, ARM_DEBUG_T_COARSE_MS);
+}
+
+void App_Arm_SelectSingleJoint(ArmJoint_t joint)
+{
+    if (joint >= ARM_JOINT_GRIP)
+    {
+        return;             /* 只接受 1/2/3 号；夹爪归默认模式的左右摇杆 */
+    }
+
+    s_single_joint = joint;
+    s_stick_accumulator_up_down = 0;
+    s_stick_accumulator_left_right = 0;
+
+    LOG("arm single: joint %u\r\n", (unsigned)((uint8_t)joint + 1U));
+}
+
+void App_Arm_ClearSingleJoint(void)
+{
+    s_single_joint = ARM_JOINT_NUM;
+    s_stick_accumulator_up_down = 0;
+    s_stick_accumulator_left_right = 0;
+
+    LOG("arm single: off\r\n");
+}
+
+ArmJoint_t App_Arm_GetSingleJoint(void)
+{
+    return s_single_joint;
+}
+
+void App_Arm_Stick_Update(int8_t up_down, int8_t left_right, uint8_t fine)
+{
+    int16_t rate;
+    int16_t delta_up_down;
+    int16_t delta_left_right;
+
+    if (s_action != ARM_ACT_FREE)
+    {
+        return;             /* 动作执行中不响应，避免和动作表打架 */
+    }
+
+    rate = (fine != 0U) ? (int16_t)ARM_DEBUG_STEP_FINE : (int16_t)ARM_DEBUG_STEP_COARSE;
+
+    s_stick_accumulator_up_down += (int16_t)((int16_t)up_down * rate);
+    delta_up_down = (int16_t)(s_stick_accumulator_up_down / 100);
+    s_stick_accumulator_up_down -= (int16_t)(delta_up_down * 100);
+
+    s_stick_accumulator_left_right += (int16_t)((int16_t)left_right * rate);
+    delta_left_right = (int16_t)(s_stick_accumulator_left_right / 100);
+    s_stick_accumulator_left_right -= (int16_t)(delta_left_right * 100);
+
+    if (s_single_joint < ARM_JOINT_NUM)
+    {
+        /* 单控：上下只动这一个关节，左右忽略 */
+        App_Arm_Jog_Joint(s_single_joint, delta_up_down);
+        return;
+    }
+
+    /* 默认：上下 = 高度（J2 加、J3 等量反向 → 夹爪保持水平）；左右 = 夹爪 */
+    if (delta_up_down != 0)
+    {
+        App_Arm_Jog_Joint(ARM_JOINT_ARM1, delta_up_down);
+        App_Arm_Jog_Joint(ARM_JOINT_ARM2, (int16_t)(-delta_up_down));
+    }
+
+    App_Arm_Jog_Joint(ARM_JOINT_GRIP, delta_left_right);
+}
+
 void App_Arm_Debug_Select(ArmJoint_t joint)
 {
     s_debug_select_joint = (uint8_t)joint;
-    s_debug_acc = 0;
+    s_debug_accumulator = 0;
 
     LOG("arm dbg: joint %u pulse=%u\r\n",
         (unsigned int)((uint8_t)joint + 1U), (unsigned int)s_pulse[joint]);
@@ -451,10 +566,10 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
     }
 
     rate = (fine != 0U) ? ARM_DEBUG_STEP_FINE : ARM_DEBUG_STEP_COARSE;
-    s_debug_acc += (int16_t)((int16_t)stick * rate);
+    s_debug_accumulator += (int16_t)((int16_t)stick * rate);
 
-    delta = (int16_t)(s_debug_acc / 100);
-    s_debug_acc -= (int16_t)(delta * 100);
+    delta = (int16_t)(s_debug_accumulator / 100);
+    s_debug_accumulator -= (int16_t)(delta * 100);
 
     if (delta == 0)
     {
@@ -474,7 +589,7 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
 
     if (pulse == (int16_t)s_last_pulse[s_debug_select_joint])
     {
-        s_debug_acc = 0;    /* 顶到限位：清累加，反向时立刻响应 */
+        s_debug_accumulator = 0;    /* 顶到限位：清累加，反向时立刻响应 */
         return;
     }
 

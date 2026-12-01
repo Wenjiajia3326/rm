@@ -117,6 +117,39 @@ uint8_t App_Arm_IsStowed(void);
  */
 ArmPose_t App_Arm_GetPose(void);
 
+/**
+ * @brief 进入单控：右杆只驱动指定关节
+ * @param joint 只接受 1/2/3 号；传 ARM_JOINT_GRIP 无效
+ * @return 无
+ */
+void App_Arm_SelectSingleJoint(ArmJoint_t joint);
+
+/**
+ * @brief 退出单控，回到"右杆上下=高度、左右=夹爪"
+ * @param  无
+ * @return 无
+ */
+void App_Arm_ClearSingleJoint(void);
+
+/**
+ * @brief 查当前单控关节
+ * @param  无
+ * @return 关节号；ARM_JOINT_NUM = 默认模式
+ */
+ArmJoint_t App_Arm_GetSingleJoint(void);
+
+/**
+ * @brief 手轮推进（10 ms 调用一次）
+ * @param up_down    右杆上下 -100~100
+ * @param left_right 右杆左右 -100~100（仅默认模式使用）
+ * @param fine       1 = 细调
+ * @return 无
+ * @note  默认模式：上下 = 高度（J2/J3 联动保持夹爪水平），左右 = 夹爪
+ * @note  单控模式：上下 = 该关节，左右忽略
+ * @note  动作执行中（s_action != FREE）不响应，避免和动作表打架
+ */
+void App_Arm_Stick_Update(int8_t up_down, int8_t left_right, uint8_t fine);
+
 
 /**
  * @brief 调试模式下选中一个关节

@@ -14,8 +14,11 @@
 /** 前后目标量（-100~100，+ 为前） */
 static int8_t s_vx;
 
-/** 右杆前后（手轮）：管高度还是夹爪由按键决定 */
+/** 右杆上下：默认管高度，单控时管选中的关节 */
 static int8_t s_vx2;
+
+/** 右杆左右：默认管夹爪 */
+static int8_t s_vy2;
 
 /** 平移目标量（-100~100，+ 为左） */
 static int8_t s_vy;
@@ -60,6 +63,7 @@ static void App_Remote_StopMotion(void)
     s_vx = 0;
     s_vy = 0;
     s_vx2 = 0;
+    s_vy2 = 0;
     s_wz = 0;
 }
 
@@ -209,6 +213,40 @@ static void App_Remote_HandleArmDebugKeys(uint8_t pressed)
 }
 
 /**
+ * @brief 处理单控选择键（按下沿触发一次）
+ * @param pressed 本帧新按下的高 8 键位图
+ * @return 无
+ * @note  只在比赛手动下响应；调试模式用自带选关节，不走这里
+ */
+static void App_Remote_HandleSingleKeys(uint8_t pressed)
+{
+    if (App_Robot_GetMode() != APP_MODE_COMP_MANUAL_V)
+    {
+        return;
+    }
+
+    if ((pressed & RC_BTN_SINGLE_J1) != 0U)
+    {
+        App_Arm_SelectSingleJoint(ARM_JOINT_BASE);
+    }
+
+    if ((pressed & RC_BTN_SINGLE_J2) != 0U)
+    {
+        App_Arm_SelectSingleJoint(ARM_JOINT_ARM1);
+    }
+
+    if ((pressed & RC_BTN_SINGLE_J3) != 0U)
+    {
+        App_Arm_SelectSingleJoint(ARM_JOINT_ARM2);
+    }
+
+    if ((pressed & RC_BTN_SINGLE_EXIT) != 0U)
+    {
+        App_Arm_ClearSingleJoint();
+    }
+}
+
+/**
  * @brief 处理机械臂动作键（按下沿触发一次）
  * @param pressed 本帧新按下的低 8 键位图
  * @return 无
@@ -263,7 +301,8 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
     App_Robot_SetLevel(data->level);
     /* 摇杆与旋转 */
     App_Remote_ApplyStick(data->vx, data->vy);
-    s_vx2 = data->vx2;                  /* 手轮：右杆前后 */
+    s_vx2 = data->vx2;                  /* 右杆上下 */
+    s_vy2 = data->vy2;                  /* 右杆左右 */
     App_Remote_ApplyRotate(data->btn_low);
 
     /* 按键边沿：本帧按下且上一帧没按 */
@@ -272,6 +311,7 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
 
     App_Remote_HandleFineKey(pressed_high);
     App_Remote_HandleEstop(pressed_high);
+    App_Remote_HandleSingleKeys(pressed_high);
 
     if (App_Robot_GetMode() == APP_MODE_ARM_DEBUG_V)
     {
@@ -356,11 +396,22 @@ void App_Remote_Update(void)
     {
         App_Arm_Debug_Pulse_Update(s_vx, s_fine_mode);
     }
+
+    /* 手轮：只在比赛手动下生效，避免和调试模式的选关节打架 */
+    if (App_Robot_GetMode() == APP_MODE_COMP_MANUAL_V)
+    {
+        App_Arm_Stick_Update(s_vx2, s_vy2, s_fine_mode);
+    }
 }
 
 int8_t App_Remote_GetVx2(void)
 {
     return s_vx2;
+}
+
+int8_t App_Remote_GetVy2(void)
+{
+    return s_vy2;
 }
 
 int8_t App_Remote_GetVx(void)
