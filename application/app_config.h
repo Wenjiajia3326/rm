@@ -45,7 +45,7 @@
 #define APP_FRAME_LEN_VISION_LIGHT       10U     ///< 灯色帧
 #define APP_FRAME_LEN_VISION_HB         8U      ///< 心跳帧（AA 55 01 12 02 state fps CRC）
 #define APP_FRAME_LEN_REMOTE            16U     ///< 遥控帧（V2.0：16 字节，删 load、加右杆两轴）
-#define APP_FRAME_LEN_REMOTE_DATA       10U     ///< 数据段：vx/vy/vx2/vy2/btn_low/btn_high/mode/terrain/level/seq
+#define APP_FRAME_LEN_REMOTE_DATA       10U     ///< 数据段：vx/vy/vx2/vy2/btn_low/btn_high/mode/terrain/slot/seq
 #define APP_FRAME_RC_CRC_SPAN           13U     ///< 遥控 CRC 覆盖偏移 2~14 共 13 字节（V2.0）
 
 /* 视觉数据字段取值 */
@@ -116,7 +116,6 @@
 /* ---- 数量：仅用于数组长度与边界检查，不对应任何取值 ---- */
 #define APP_MODE_NUM                    5U      ///< 模式数量
 #define TERRAIN_NUM                     2U      ///< 地形档数量（平路/颠簸；隧道=平地，不再单列）
-#define LEVEL_NUM                       5U      ///< 高度档数量（2026-11-23 改为 5 档）
 
 /* ===================== 五、舵机（owner：电控B，数值待机械B 标定） ===================== */
 #define SERVO_ID_BASE                   1U      ///< 底座旋转（单轴，机械B 串联顺序 1）
@@ -151,7 +150,7 @@
  * 舵机上电自检约 200~500 ms，等太短会丢指令（表现为"上电/复位不初始化"）。 */
 #define ARM_BOOT_SETTLE_MS              600U
 
-#define ARM_SLOT_AMOUNT                 2U      ///< 槽位数量（TODO：机械确定后改这里）
+#define ARM_SLOT_AMOUNT                 2U      ///< 槽位数量（TODO：机械确定后改这里）；slot 取值 0 ~ ARM_SLOT_AMOUNT-1
 
 #define CHASSIS_LIMIT_STOW_PCT          100U    ///< 收纳位行驶
 #define CHASSIS_LIMIT_SAFE_PCT          70U     ///< 垂直安全位行驶（重心高，防侧倾）

@@ -61,18 +61,18 @@ void App_Robot_OnLinkLost(void);
 uint8_t App_Robot_GetMode(void);
 
 /**
- * @brief 设置放置高度档（来自帧内 level 字段）
- * @param level 高度档索引
+ * @brief 设置槽位（来自帧内 slot 字段）
+ * @param slot 槽位索引
  * @return 无
  */
-void App_Robot_SetLevel(uint8_t level);
+void App_Robot_SetSlot(uint8_t slot);
 
 /**
- * @brief 取当前放置高度档
+ * @brief 取当前槽位
  * @param  无
- * @return 高度档索引
+ * @return 槽位索引
  */
-uint8_t App_Robot_GetLevel(void);
+uint8_t App_Robot_GetSlot(void);
 
 /**
  * @brief 取模式名称字符串，用于日志

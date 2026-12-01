@@ -29,7 +29,7 @@ typedef struct
     uint8_t btn_high;
     uint8_t mode;
     uint8_t terrain;
-    uint8_t level;
+    uint8_t slot;
     uint8_t seq;
 } SelfTestRemote_t;
 
@@ -61,8 +61,8 @@ static const uint8_t s_rc_2[] = { 0xAA, 0x55, 0x03, 0x20, 0x0A, 0x00, 0x00, 0x00
 /** 颠簸地形（terrain=1） */
 static const uint8_t s_rc_3[] = { 0xAA, 0x55, 0x03, 0x20, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x03, 0xA2 };
 
-/** 高度第 3 档（level=2） */
-static const uint8_t s_rc_4[] = { 0xAA, 0x55, 0x03, 0x20, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02, 0x04, 0xF6 };
+/** 槽位 2（slot=1） */
+static const uint8_t s_rc_4[] = { 0xAA, 0x55, 0x03, 0x20, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x04, 0xC9 };
 
 /** 携块（load=1） */
 static const uint8_t s_rc_5[] = { 0xAA, 0x55, 0x03, 0x20, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x05, 0xDB };
@@ -138,7 +138,7 @@ static const SelfTestRemote_t s_remote_cases[] =
     { s_rc_1, 16U, 50, 0, 0x00U, 0x00U, 2U, 0U, 0U, 0x01U },
     { s_rc_2, 16U, 0, 0, 0x00U, 0x00U, 1U, 0U, 0U, 0x02U },
     { s_rc_3, 16U, 0, 0, 0x00U, 0x00U, 2U, 1U, 0U, 0x03U },
-    { s_rc_4, 16U, 0, 0, 0x00U, 0x00U, 2U, 0U, 2U, 0x04U },
+    { s_rc_4, 16U, 0, 0, 0x00U, 0x00U, 2U, 0U, 1U, 0x04U },
     { s_rc_5, 16U, 0, 0, 0x00U, 0x00U, 2U, 0U, 0U, 0x05U },
     { s_rc_6, 16U, 0, 0, 0x01U, 0x00U, 2U, 0U, 0U, 0x06U },
     { s_rc_7, 16U, 0, 0, 0x10U, 0x00U, 2U, 0U, 0U, 0x07U },
@@ -230,7 +230,7 @@ static void App_Selftest_Remote(void)
             ok = (uint8_t)((data.vx       == c->vx)       && (data.vy      == c->vy)      &&
                            (data.btn_low  == c->btn_low)  && (data.btn_high == c->btn_high) &&
                            (data.mode     == c->mode)     && (data.terrain  == c->terrain) &&
-                           (data.level    == c->level)    &&
+                           (data.slot    == c->slot)    &&
                            (data.seq      == c->seq));
         }
 

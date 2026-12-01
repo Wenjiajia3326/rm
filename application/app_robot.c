@@ -15,7 +15,7 @@
 static uint8_t s_mode;
 
 /** 当前放置高度档索引 */
-static uint8_t s_level;
+static uint8_t s_slot;
 
 /** 当前载荷状态（LOAD_*_V） */
 
@@ -68,8 +68,8 @@ static void App_Robot_EnterMode(uint8_t mode)
             break;
     }
 
-    LOG("mode -> %s (level=%u)\r\n",
-        App_Robot_GetModeName(mode), s_level);
+    LOG("mode -> %s (slot=%u)\r\n",
+        App_Robot_GetModeName(mode), s_slot);
 }
 
 /**
@@ -91,7 +91,7 @@ static void App_Robot_ExitMode(uint8_t mode)
 void App_Robot_Init(void)
 {
     s_mode    = APP_MODE_INIT_V;
-    s_level   = 0U;
+    s_slot   = 0U;
 }
 
 void App_Robot_Update(void)
@@ -149,14 +149,15 @@ uint8_t App_Robot_GetMode(void)
     return s_mode;
 }
 
-void App_Robot_SetLevel(uint8_t level)
+void App_Robot_SetSlot(uint8_t slot)
 {
-    s_level = level;
+    /* 越界一律落到 0 号槽位，避免脏数据选到不存在的表 */
+    s_slot = (slot < ARM_SLOT_AMOUNT) ? slot : 0U;
 }
 
-uint8_t App_Robot_GetLevel(void)
+uint8_t App_Robot_GetSlot(void)
 {
-    return s_level;
+    return s_slot;
 }
 
 const char *App_Robot_GetModeName(uint8_t mode)

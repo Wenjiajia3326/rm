@@ -6,7 +6,7 @@
  * 帧结构（与遥控帧协议 V1.3 一致）：
  *   [0]AA [1]55 [2]VER=0x03 [3]TYPE=0x20 [4]LEN=10
  *   [5]vx [6]vy [7]vx2 [8]vy2 [9]btn_low [10]btn_high
- *   [11]mode [12]terrain [13]level [14]seq [15]CRC8
+ *   [11]mode [12]terrain [13]slot [14]seq [15]CRC8
  */
 
 #ifndef REMOTE_PROTOCOL_H
@@ -25,7 +25,7 @@ typedef struct
     uint8_t btn_high;   /**< 高 8 键：bit0 精细、bit1 急停、bit2 3号单控 */
     uint8_t mode;       /**< 模式：APP_MODE_*_V */
     uint8_t terrain;    /**< 地形档：TERRAIN_*_V */
-    uint8_t level;      /**< 槽位索引，0 起 */
+    uint8_t slot;      /**< 槽位索引，0 起 */
     uint8_t seq;        /**< 帧序号 */
 } RemoteData_t;
 
