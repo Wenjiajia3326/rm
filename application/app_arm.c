@@ -72,11 +72,12 @@ static int16_t s_stick_accumulator_left_right;
 /** 按关节的软限位（脉宽）：{ 底座, 下臂, 上臂, 夹爪 }
  *  来源：机械臂参数标定记录 V2.0「结构极限」表。
  *
- *  TODO(底座)：机械要转舵盘（避开 270° 死区），这里暂时放开到 500~2500，
- *              会失去底座的方向保护，推到头就是满力堵转，重装后必须重新标定并收紧。
+ *  底座：当前实测 750~2200；转舵盘 90° 避死区后为 800~2180（届时改这两个数）。
+ *  TODO(夹具)：夹爪被动过（重装/换件），原 1330~2050 作废，暂时放开到 500~2500，
+ *              标定后必须收紧。夹爪顶死同样会堵转。
  *  TODO(下臂)：上限待整机实测，暂按 2150 占位。 */
-static const uint16_t s_joint_pulse_min[ARM_JOINT_NUM] = { 500U,  750U, 1200U, 1330U };
-static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2500U, 2150U, 2150U, 2050U };
+static const uint16_t s_joint_pulse_min[ARM_JOINT_NUM] = { 750U,  750U, 1200U, 500U };
+static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2200U, 2150U, 2150U, 2500U };
 
 /** 推进速度：主环 10 ms 一次，满推每 tick 加多少脉宽（粗 500/s、细 100/s） */
 #define ARM_DEBUG_STEP_COARSE   5
@@ -102,33 +103,52 @@ static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2500U, 2150U, 2150U, 
  *
  * 全 0 时按任何动作键都不会有舵机动作（0 = 本段不发）。 */
 
-/* 夹取预备：安全位 → 伸臂态 */
-static const ArmSegment_t s_plan_prepare[4] =
+/* 夹取预备：任意姿态 → 过渡态（安全位） → 伸臂态
+ * 顺序约定：先收最容易碰的，最后动底座
+ *   前 5 段（任意 → 过渡态）：夹具 → 上臂 → 下臂 → 底座 → 底座（转角大，分两段）
+ *   后 2 段（过渡态 → 伸臂态）：下臂 → 上臂 */
+static const ArmSegment_t s_plan_prepare[7] =
 {
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 待填 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 夹具（4 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 上臂（3 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 下臂（2 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 底座（1 号）前半 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 5 底座（1 号）后半 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 6 下臂（2 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 7 上臂（3 号） */
 };
 
-/* 安全位：任意态 → 垂直安全位 */
-static const ArmSegment_t s_plan_safe[4] =
+/* 安全位：任意态 → 垂直安全位（与夹取预备的前 5 段同序） */
+static const ArmSegment_t s_plan_safe[5] =
 {
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 待填 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 夹具（4 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 上臂（3 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 下臂（2 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 底座（1 号）前半 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 5 底座（1 号）后半 */
 };
 
-/* 收纳：任意态 → 收纳位（J2=770 / J3=2150） */
-static const ArmSegment_t s_plan_stow[4] =
+/* 收纳：任意态 → 收纳位（J2=770 / J3=2150）
+ * 顺序：
+ *   段 1~3  夹具 → 上臂 → 下臂
+ *   段 4~5  底座转两个 90°（就是安全位的那两个，不重复）
+ *   段 6    上臂
+ *   段 7    下臂 + 夹具 同时（唯一一段双关节）
+ *   段 8    上臂
+ *   段 1~4 与 s_plan_safe 相同（同起点、同中间位）；
+ *   段 5 与 s_plan_safe 的第 5 段【方向相反】：一个转到 2180，一个转到 800，
+ *         因为收纳要把臂折到车体另一侧。标定时分别记。 */
+static const ArmSegment_t s_plan_stow[8] =
 {
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 待填 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 夹具（4 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 上臂（3 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 下臂（2 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 底座（1 号）第 1 个 90° */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 5 底座（1 号）第 2 个 90°（与安全位反向） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 6 上臂（3 号） */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 7 下臂（2 号）+ 夹具（4 号）同时 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 8 上臂（3 号） */
 };
-
 /* 槽位 1：移到槽位姿态（放入与取出共用） */
 static const ArmSegment_t s_plan_slot_1[2] =
 {
@@ -188,9 +208,9 @@ static const char *App_Arm_ActionName(ArmAction_t action)
  */
 static const ArmPlan_t *App_Arm_GetPlan(ArmAction_t action)
 {
-    static const ArmPlan_t plan_prepare = { s_plan_prepare, 4U };
-    static const ArmPlan_t plan_safe    = { s_plan_safe,    4U };
-    static const ArmPlan_t plan_stow    = { s_plan_stow,    4U };
+    static const ArmPlan_t plan_prepare = { s_plan_prepare, 7U };
+    static const ArmPlan_t plan_safe    = { s_plan_safe,    5U };
+    static const ArmPlan_t plan_stow    = { s_plan_stow,    8U };
     static const ArmPlan_t plan_slot_1  = { s_plan_slot_1,  2U };
     static const ArmPlan_t plan_slot_2  = { s_plan_slot_2,  2U };
     static const ArmPlan_t plan_grip_open = { s_plan_grip_open, 1U };
