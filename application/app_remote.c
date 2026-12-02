@@ -169,46 +169,31 @@ static void App_Remote_HandleFineKey(uint8_t pressed)
     LOG("fine mode -> %s\r\n", (s_fine_mode != 0U) ? "FINE" : "SNAP");
 }
 
-/**
- * @brief 调试模式下用旋转四键直选关节
- * @param pressed 本帧新按下的低 8 键位图
- * @return 无
- * @note   快左=底座 / 快右=下臂 / 精左=上臂 / 精右=夹爪
- */
-static void App_Remote_HandleArmDebugKeys(uint8_t pressed)
-{
-    if ((pressed & RC_BTN_ROT_FAST_LEFT) != 0U)
-    {
-        App_Arm_Debug_Select(ARM_JOINT_BASE);
-    }
-
-    if ((pressed & RC_BTN_ROT_FAST_RIGHT) != 0U)
-    {
-        App_Arm_Debug_Select(ARM_JOINT_ARM1);
-    }
-
-    if ((pressed & RC_BTN_ROT_SLOW_LEFT) != 0U)
-    {
-        App_Arm_Debug_Select(ARM_JOINT_ARM2);
-    }
-
-    if ((pressed & RC_BTN_ROT_SLOW_RIGHT) != 0U)
-    {
-        App_Arm_Debug_Select(ARM_JOINT_GRIP);
-    }
-}
 
 /**
- * @brief 处理单控选择键（按下沿触发一次）
+ * @brief 处理功能键：单控选择 / 选槽位 / 快速松爪（按下沿触发一次）
  * @param pressed 本帧新按下的高 8 键位图
  * @return 无
- * @note  只在比赛手动下响应；调试模式用自带选关节，不走这里
+ * @note  比赛手动与机械臂调试都响应；调试模式只是把底盘禁掉
  */
-static void App_Remote_HandleSingleKeys(uint8_t pressed)
+static void App_Remote_HandleFunctionKeys(uint8_t pressed)
 {
-    if (App_Robot_GetMode() != APP_MODE_COMP_MANUAL_V)
+    if ((App_Robot_GetMode() != APP_MODE_COMP_MANUAL_V) &&
+        (App_Robot_GetMode() != APP_MODE_ARM_DEBUG_V))
     {
         return;
+    }
+
+    if ((pressed & RC_BTN_SLOT_NEXT) != 0U)
+    {
+        /* 只切槽位，不动作；按完再按 btn_low 的槽位键才会移过去 */
+        App_Robot_SetSlot((uint8_t)((App_Robot_GetSlot() + 1U) % ARM_SLOT_AMOUNT));
+        LOG("slot -> %u\r\n", (unsigned int)App_Robot_GetSlot());
+    }
+
+    if ((pressed & RC_BTN_GRIP_OPEN) != 0U)
+    {
+        App_Arm_Set_Action(ARM_ACT_GRIP_OPEN);
     }
 
     if ((pressed & RC_BTN_SINGLE_J1) != 0U)
@@ -264,11 +249,7 @@ static void App_Remote_HandleArmKeys(uint8_t pressed)
 
     if ((pressed & RC_BTN_ARM_SLOT) != 0U)
     {
-        /* 每按一次切到下一个槽位，并直接移到该槽位姿态 */
-        uint8_t slot = (uint8_t)((App_Robot_GetSlot() + 1U) % ARM_SLOT_AMOUNT);
-
-        App_Robot_SetSlot(slot);
-        App_Arm_Set_Action(ARM_ACT_SLOT);
+        App_Arm_Set_Action(ARM_ACT_SLOT);       /* 只负责移到当前槽位，选槽位见 bit6 */
     }
 }
 
@@ -319,12 +300,7 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
     pressed_high = (uint8_t)(data->btn_high & (uint8_t)(~s_prev_btn_high));
 
     App_Remote_HandleFineKey(pressed_high);
-    App_Remote_HandleSingleKeys(pressed_high);
-
-    if (App_Robot_GetMode() == APP_MODE_ARM_DEBUG_V)
-    {
-        App_Remote_HandleArmDebugKeys(pressed_low);
-    }
+    App_Remote_HandleFunctionKeys(pressed_high);
 
     App_Remote_HandleArmKeys(pressed_low);
 
@@ -400,13 +376,9 @@ void App_Remote_Update(void)
 
     App_Remote_CheckLink();
 
-    if (App_Robot_GetMode() == APP_MODE_ARM_DEBUG_V)
-    {
-        App_Arm_Debug_Pulse_Update(s_vx, s_fine_mode);
-    }
-
-    /* 手轮：只在比赛手动下生效，避免和调试模式的选关节打架 */
-    if (App_Robot_GetMode() == APP_MODE_COMP_MANUAL_V)
+    /* 手轮：比赛手动 + 机械臂调试都能用（调试模式只是把底盘禁掉） */
+    if ((App_Robot_GetMode() == APP_MODE_COMP_MANUAL_V) ||
+        (App_Robot_GetMode() == APP_MODE_ARM_DEBUG_V))
     {
         App_Arm_Stick_Update(s_vx2, s_vy2, s_fine_mode);
     }

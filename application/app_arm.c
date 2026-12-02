@@ -46,18 +46,6 @@ static uint16_t s_pulse[ARM_JOINT_NUM];
 /** 最后一次真正下发的脉宽（判断有没有变化用） */
 static uint16_t s_last_pulse[ARM_JOINT_NUM];
 
-/** 当前选中关节，ARM_JOINT_NUM = 没选 */
-static uint8_t s_debug_select_joint;
-
-/** 不足 1 脉宽的部分（单位：脉宽的 1/100） */
-static int16_t s_debug_accumulator;
-
-/** 调试推脉宽时的日志节流时刻（毫秒），避免每帧刷屏 */
-static uint32_t s_debug_log_tick;
-
-/** 本次上电第一次动：用长 T 慢慢蹭 */
-static uint8_t s_debug_first_flag;
-
 /** 当前姿态：按"最后完成的动作"推出，未实测 */
 static ArmPose_t s_pose;
 
@@ -73,18 +61,17 @@ static int16_t s_stick_accumulator_left_right;
  *  来源：机械臂参数标定记录 V2.0「结构极限」表。
  *
  *  底座：当前实测 750~2200；转舵盘 90° 避死区后为 800~2180（届时改这两个数）。
- *  TODO(夹具)：夹爪被动过（重装/换件），原 1330~2050 作废，暂时放开到 500~2500，
- *              标定后必须收紧。夹爪顶死同样会堵转。
+ *  夹具：12-01 实测 1300~1850（重装后的新值）。
  *  TODO(下臂)：上限待整机实测，暂按 2150 占位。 */
-static const uint16_t s_joint_pulse_min[ARM_JOINT_NUM] = { 750U,  750U, 1200U, 500U };
-static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2200U, 2150U, 2150U, 2500U };
+static const uint16_t s_joint_pulse_min[ARM_JOINT_NUM] = { 750U,  750U, 1200U, 1300U };
+static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2200U, 2150U, 2150U, 1850U };
 
 /** 推进速度：主环 10 ms 一次，满推每 tick 加多少脉宽（粗 500/s、细 100/s） */
-#define ARM_DEBUG_STEP_COARSE   5
-#define ARM_DEBUG_STEP_FINE     1
+#define ARM_JOG_STEP_COARSE   5
+#define ARM_JOG_STEP_FINE     1
 
 /** 指令 T 只影响平滑、不影响速度；给大了松手后还会多走一段 */
-#define ARM_DEBUG_T_COARSE_MS   50U
+#define ARM_JOG_T_MS   50U
 #define ARM_DEBUG_T_FINE_MS     100U
 #define ARM_DEBUG_T_FIRST_MS    3000U
 
@@ -103,31 +90,51 @@ static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2200U, 2150U, 2150U, 
  *
  * 全 0 时按任何动作键都不会有舵机动作（0 = 本段不发）。 */
 
-/* 夹取预备：任意姿态 → 过渡态（安全位） → 伸臂态
- * 顺序约定：先收最容易碰的，最后动底座
- *   前 5 段（任意 → 过渡态）：夹具 → 上臂 → 下臂 → 底座 → 底座（转角大，分两段）
- *   后 2 段（过渡态 → 伸臂态）：下臂 → 上臂 */
+/* 夹取预备（其他态出发）：7 段
+ *   段 1~5 = 到安全位，顺序同 s_plan_to_safe，但夹具目标不同（预备要微调）
+ *   段 6~7 = 安全位 → 伸臂态，与 s_plan_extend 同一组动作 */
 static const ArmSegment_t s_plan_prepare[7] =
 {
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 夹具（4 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 上臂（3 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 下臂（2 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 底座（1 号）前半 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 5 底座（1 号）后半 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 6 下臂（2 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 7 上臂（3 号） */
+    { { 0U, 0U, 0U, 1800U }, 500U },   /* 段 1 夹具 */
+    { { 0U, 0U, 1050U, 0U }, 500U },   /* 段 2 上臂 */
+    { { 0U, 1400U, 0U, 0U }, 500U },   /* 段 3 下臂 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 4 底座 第 1 个 90° */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 5 底座 第 2 个 90°：TODO 待机械（800 或 2180） */
+    { { 0U, 2050U, 0U, 0U }, 700U },   /* 段 6 下臂（T 加长到 700ms） */
+    { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 7 上臂 */
 };
 
-/* 安全位：任意态 → 垂直安全位（与夹取预备的前 5 段同序） */
-static const ArmSegment_t s_plan_safe[5] =
+/* 安全位 → 伸臂态：2 段（收纳态走完展开后接这张） */
+static const ArmSegment_t s_plan_extend[2] =
 {
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 夹具（4 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 上臂（3 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 下臂（2 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 底座（1 号）前半 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 5 底座（1 号）后半 */
+    { { 0U, 2050U, 0U, 0U }, 500U },   /* 段 1 下臂 */
+    { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 2 上臂 */
 };
 
+
+/* 其他态 → 垂直安全位（收纳态走 s_plan_unstow，不走这张） */
+static const ArmSegment_t s_plan_to_safe[5] =
+{
+    { { 0U, 0U, 0U, 1500U }, 500U }   /* 段 1 夹具 */,
+    { { 0U, 0U, 1050U, 0U }, 500U }   /* 段 2 上臂 */,
+    { { 0U, 1400U, 0U, 0U }, 500U }   /* 段 3 下臂 */,
+    { { 1500U, 0U, 0U, 0U }, 500U }   /* 段 4 底座 第 1 个 90° */,
+    { { 0U, 0U, 0U, 0U }, 500U }   /* 段 5 底座 第 2 个 90°：TODO 待机械（800 或 2180） */
+};
+/* 收纳态 → 安全位（展开）：5 段
+ *   段 1  上臂（3 号）
+ *   段 2  下臂（2 号）+ 夹具（4 号）同时
+ *   段 3  上臂（3 号）
+ *   段 4  底座（1 号）第 1 个 90°
+ *   段 5  底座（1 号）第 2 个 90° */
+static const ArmSegment_t s_plan_unstow[5] =
+{
+    { { 0U, 0U, 1700U, 0U }, 500U }   /* 段 1 上臂 */,
+    { { 0U, 1400U, 0U, 1500U }, 500U }   /* 段 2 下臂 + 夹具 */,
+    { { 0U, 0U, 1150U, 0U }, 500U }   /* 段 3 上臂 */,
+    { { 1500U, 0U, 0U, 0U }, 500U }   /* 段 4 底座 第 1 个 90° */,
+    { { 0U, 0U, 0U, 0U }, 500U }   /* 段 5 底座 第 2 个 90°：TODO 待机械 */
+};
 /* 收纳：任意态 → 收纳位（J2=770 / J3=2150）
  * 顺序：
  *   段 1~3  夹具 → 上臂 → 下臂
@@ -135,21 +142,20 @@ static const ArmSegment_t s_plan_safe[5] =
  *   段 6    上臂
  *   段 7    下臂 + 夹具 同时（唯一一段双关节）
  *   段 8    上臂
- *   段 1~4 与 s_plan_safe 相同（同起点、同中间位）；
- *   段 5 与 s_plan_safe 的第 5 段【方向相反】：一个转到 2180，一个转到 800，
+ *   段 1~4 与 s_plan_to_safe 相同（同起点、同中间位）；
+ *   段 5 与 s_plan_to_safe 的第 5 段【方向相反】：一个转到 2180，一个转到 800，
  *         因为收纳要把臂折到车体另一侧。标定时分别记。 */
 static const ArmSegment_t s_plan_stow[8] =
 {
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 夹具（4 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 上臂（3 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 3 下臂（2 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 4 底座（1 号）第 1 个 90° */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 5 底座（1 号）第 2 个 90°（与安全位反向） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 6 上臂（3 号） */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 7 下臂（2 号）+ 夹具（4 号）同时 */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 8 上臂（3 号） */
-};
-/* 槽位 1：移到槽位姿态（放入与取出共用） */
+    { { 0U, 0U, 0U, 1500U }, 500U }   /* 段 1 夹具 */,
+    { { 0U, 0U, 1050U, 0U }, 500U }   /* 段 2 上臂 */,
+    { { 0U, 1400U, 0U, 0U }, 500U }   /* 段 3 下臂 */,
+    { { 1500U, 0U, 0U, 0U }, 500U }   /* 段 4 底座 第 1 个 90° */,
+    { { 0U, 0U, 0U, 0U }, 500U }   /* 段 5 底座 第 2 个 90°（与安全位反向）：TODO 待机械 */,
+    { { 0U, 0U, 1700U, 0U }, 500U }   /* 段 6 上臂 */,
+    { { 0U, 800U, 0U, 1500U }, 500U }   /* 段 7 下臂 + 夹具 */,
+    { { 0U, 0U, 2100U, 0U }, 500U }   /* 段 8 上臂 */
+};/* 槽位 1：移到槽位姿态（放入与取出共用） */
 static const ArmSegment_t s_plan_slot_1[2] =
 {
     { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
@@ -166,14 +172,16 @@ static const ArmSegment_t s_plan_slot_2[2] =
 /* 张开夹爪：只动夹具（自动流程放块用）；段 1 的 J4 填"全开"脉宽 */
 static const ArmSegment_t s_plan_grip_open[1] =
 {
-    { { 0U, 0U, 0U, 0U }, 400U },
+    { { 0U, 0U, 0U, 1400U }, 400U }   /* 张开夹爪 */
 };
-
 /** 当前动作 */
 static ArmAction_t s_action;
 
 /** 当前动作的分段表 */
 static const ArmPlan_t *s_plan;
+
+/** 第二张表：跑完 s_plan 自动接着跑（收纳态先展开再伸臂就是两段） */
+static const ArmPlan_t *s_plan_next;
 
 /** 当前段序号 */
 static uint8_t s_step;
@@ -201,33 +209,55 @@ static const char *App_Arm_ActionName(ArmAction_t action)
 }
 
 /**
- * @brief 取动作对应的分段表
- * @param action 动作
- * @return 分段表指针；ARM_ACT_FREE 返回 0
- * @note   槽位动作按当前槽位（App_Robot_GetSlot）选表
+ * @brief 按当前姿态决定要跑的表
+ * @param action     动作
+ * @param stowed     1 = 当前在收纳态
+ * @param next_plan  输出：跑完第一张表后接着跑的表；0 = 没有
+ * @return 第一张表；0 = 不用动（已在目标姿态）
+ * @note  收纳态下先去安全位（s_plan_unstow），其他态直接按动作选表
  */
-static const ArmPlan_t *App_Arm_GetPlan(ArmAction_t action)
+static const ArmPlan_t *App_Arm_Resolve_Plan(ArmAction_t action, uint8_t stowed,
+                                             const ArmPlan_t **next_plan)
 {
-    static const ArmPlan_t plan_prepare = { s_plan_prepare, 7U };
-    static const ArmPlan_t plan_safe    = { s_plan_safe,    5U };
-    static const ArmPlan_t plan_stow    = { s_plan_stow,    8U };
-    static const ArmPlan_t plan_slot_1  = { s_plan_slot_1,  2U };
-    static const ArmPlan_t plan_slot_2  = { s_plan_slot_2,  2U };
+    static const ArmPlan_t plan_to_safe   = { s_plan_to_safe,  5U };
+    static const ArmPlan_t plan_unstow    = { s_plan_unstow,   5U };
+    static const ArmPlan_t plan_prepare   = { s_plan_prepare,  7U };
+    static const ArmPlan_t plan_extend    = { s_plan_extend,   2U };
+    static const ArmPlan_t plan_stow      = { s_plan_stow,     8U };
+    static const ArmPlan_t plan_slot_1    = { s_plan_slot_1,   2U };
+    static const ArmPlan_t plan_slot_2    = { s_plan_slot_2,   2U };
     static const ArmPlan_t plan_grip_open = { s_plan_grip_open, 1U };
+
+    *next_plan = 0;
 
     switch (action)
     {
-        case ARM_ACT_PREPARE: return &plan_prepare;
-        case ARM_ACT_SAFE:    return &plan_safe;
-        case ARM_ACT_STOW:    return &plan_stow;
-        case ARM_ACT_GRIP_OPEN: return &plan_grip_open;
+        case ARM_ACT_PREPARE:
+
+            if (stowed != 0U)
+            {
+                *next_plan = &plan_extend;                  /* 先展开到安全位，再伸出去 */
+                return &plan_unstow;
+            }
+
+            return &plan_prepare;                           /* 其他态：一张表走完 */
+
+        case ARM_ACT_SAFE:
+            return (stowed != 0U) ? &plan_unstow : &plan_to_safe;
 
         case ARM_ACT_SLOT:
-            if (App_Robot_GetSlot() >= 1U)
+            *next_plan = (App_Robot_GetSlot() >= 1U) ? &plan_slot_2 : &plan_slot_1;
+            return (stowed != 0U) ? &plan_unstow : 0;       /* 其他态直接进槽位表 */
+
+        case ARM_ACT_STOW:
+            if (stowed != 0U)
             {
-                return &plan_slot_2;
+                return 0;                                   /* 已经在收纳位 */
             }
-            return &plan_slot_1;
+            return &plan_stow;
+
+        case ARM_ACT_GRIP_OPEN:
+            return &plan_grip_open;
 
         case ARM_ACT_FREE:
         default:
@@ -267,6 +297,18 @@ static void App_Arm_SendSegment(const ArmSegment_t *segment)
  */
 static void App_Arm_Renew_State(void)
 {
+    /* 还有第二张表：立刻接着跑，不算完成 */
+    if (s_plan_next != 0)
+    {
+        s_plan = s_plan_next;
+        s_plan_next = 0;
+        s_step = 0U;
+        s_step_tick = HAL_GetTick();
+
+        App_Arm_SendSegment(&s_plan->segments[0]);
+        return;
+    }
+
     LOG("arm done: %s\r\n", App_Arm_ActionName(s_action));
 
     /* 姿态按"刚走完的动作"推断；只动夹具的动作不改变姿态 */
@@ -310,16 +352,15 @@ void App_Arm_Init(void)
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
+    s_plan_next = 0;
     s_step = 0U;
     s_step_tick = 0U;
 
     s_pose = ARM_POSE_OTHER;  /* 上电回中位 1500，不属于三姿态 */
+    s_plan_next = 0;
     s_single_joint = ARM_JOINT_NUM;
     s_stick_accumulator_up_down = 0;
     s_stick_accumulator_left_right = 0;
-    s_debug_select_joint = (uint8_t)ARM_JOINT_NUM;
-    s_debug_accumulator = 0;
-    s_debug_first_flag = 1U;
 
     /* 按 ARM_BOOT_TORQUE_ENABLE 决定：上电锁定到 1500（便于标定）或释力（更安全） */
     for (joint = 0U; joint < (uint8_t)ARM_JOINT_NUM; joint++)
@@ -385,6 +426,7 @@ void App_Arm_Update(void)
 void App_Arm_Set_Action(ArmAction_t action)
 {
     const ArmPlan_t *plan;
+    const ArmPlan_t *next_plan = 0;
 
     if (s_action != ARM_ACT_FREE)
     {
@@ -392,17 +434,26 @@ void App_Arm_Set_Action(ArmAction_t action)
         return;
     }
 
-    plan = App_Arm_GetPlan(action);
+    plan = App_Arm_Resolve_Plan(action, (uint8_t)((s_pose == ARM_POSE_STOW) ? 1U : 0U),
+                                &next_plan);
 
     if (plan == 0)
     {
-        return;
+        if (next_plan == 0)
+        {
+            LOG("arm: %s 无需动作（已在目标姿态）\r\n", App_Arm_ActionName(action));
+            return;
+        }
+
+        plan = next_plan;           /* 第一张表为空，直接跑第二张 */
+        next_plan = 0;
     }
 
     /* 载荷守卫已删除：夹爪改手动后主控无法知道有无携块 */
 
     s_action = action;
     s_plan = plan;
+    s_plan_next = next_plan;
     s_step = 0U;
     s_step_tick = HAL_GetTick();
 
@@ -444,9 +495,8 @@ void App_Arm_Stop(void)
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
+    s_plan_next = 0;
     s_step = 0U;
-    s_debug_accumulator = 0;
-    s_debug_select_joint = (uint8_t)ARM_JOINT_NUM;   /* 停掉就取消选中，下次进调试要重新选 */
 
     /* 单控也一并清掉：急停/失联后再推杆不该直接动某个关节 */
     s_single_joint = ARM_JOINT_NUM;
@@ -501,7 +551,7 @@ static void App_Arm_Jog_Joint(ArmJoint_t joint, int16_t delta)
         s_pose = ARM_POSE_OTHER;
     }
 
-    Servo_Move(s_servo_id[joint], (uint16_t)pulse, ARM_DEBUG_T_COARSE_MS);
+    Servo_Move(s_servo_id[joint], (uint16_t)pulse, ARM_JOG_T_MS);
 }
 
 void App_Arm_SelectSingleJoint(ArmJoint_t joint)
@@ -543,7 +593,7 @@ void App_Arm_Stick_Update(int8_t up_down, int8_t left_right, uint8_t fine)
         return;             /* 动作执行中不响应，避免和动作表打架 */
     }
 
-    rate = (fine != 0U) ? (int16_t)ARM_DEBUG_STEP_FINE : (int16_t)ARM_DEBUG_STEP_COARSE;
+    rate = (fine != 0U) ? (int16_t)ARM_JOG_STEP_FINE : (int16_t)ARM_JOG_STEP_COARSE;
 
     s_stick_accumulator_up_down += (int16_t)((int16_t)up_down * rate);
     delta_up_down = (int16_t)(s_stick_accumulator_up_down / 100);
@@ -570,112 +620,3 @@ void App_Arm_Stick_Update(int8_t up_down, int8_t left_right, uint8_t fine)
     App_Arm_Jog_Joint(ARM_JOINT_GRIP, delta_left_right);
 }
 
-void App_Arm_Debug_Select(ArmJoint_t joint)
-{
-    s_debug_select_joint = (uint8_t)joint;
-    s_debug_accumulator = 0;
-
-    LOG("arm dbg: joint %u pulse=%u\r\n",
-        (unsigned int)((uint8_t)joint + 1U), (unsigned int)s_pulse[joint]);
-}
-
-void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
-{
-    int16_t rate;
-    int16_t delta;
-    int16_t pulse;
-    uint16_t time_ms;
-
-#if (ARM_LINK_HEIGHT_ENABLE != 0)
-    int16_t link_delta;     /* 本帧实际步进量（可能被限位夹过） */
-#endif
-
-    if ((s_debug_select_joint >= (uint8_t)ARM_JOINT_NUM) || (s_action != ARM_ACT_FREE))
-    {
-        return;             /* 没选关节；或段表动作还在跑，会打架 */
-    }
-
-    rate = (fine != 0U) ? ARM_DEBUG_STEP_FINE : ARM_DEBUG_STEP_COARSE;
-    s_debug_accumulator += (int16_t)((int16_t)stick * rate);
-
-    delta = (int16_t)(s_debug_accumulator / 100);
-    s_debug_accumulator -= (int16_t)(delta * 100);
-
-    if (delta == 0)
-    {
-        return;             /* 累加还没到一个脉宽 */
-    }
-
-    pulse = (int16_t)s_pulse[s_debug_select_joint] + delta;
-
-    if (pulse > (int16_t)s_joint_pulse_max[s_debug_select_joint])
-    {
-        pulse = (int16_t)s_joint_pulse_max[s_debug_select_joint];
-    }
-    else if (pulse < (int16_t)s_joint_pulse_min[s_debug_select_joint])
-    {
-        pulse = (int16_t)s_joint_pulse_min[s_debug_select_joint];
-    }
-
-    if (pulse == (int16_t)s_last_pulse[s_debug_select_joint])
-    {
-        s_debug_accumulator = 0;    /* 顶到限位：清累加，反向时立刻响应 */
-        return;
-    }
-
-    if (s_debug_first_flag != 0U)
-    {
-        time_ms = ARM_DEBUG_T_FIRST_MS;
-        s_debug_first_flag = 0U;
-    }
-    else
-    {
-        time_ms = (fine != 0U) ? ARM_DEBUG_T_FINE_MS : ARM_DEBUG_T_COARSE_MS;
-    }
-
-#if (ARM_LINK_HEIGHT_ENABLE != 0)
-    link_delta = (int16_t)(pulse - (int16_t)s_pulse[s_debug_select_joint]);
-#endif
-
-    s_pulse[s_debug_select_joint] = (uint16_t)pulse;
-    s_last_pulse[s_debug_select_joint] = (uint16_t)pulse;
-    s_pose = ARM_POSE_OTHER;          /* 推过脉宽，已不在三姿态 */
-
-    Servo_Move(s_servo_id[s_debug_select_joint], (uint16_t)pulse, time_ms);
-
-#if (ARM_LINK_HEIGHT_ENABLE != 0)
-    /* 选中下臂时，上臂反向走同样的量：J2 角 + J3 角 = 常数，夹爪倾角不变 */
-    if ((s_debug_select_joint == (uint8_t)ARM_JOINT_ARM1) && (link_delta != 0))
-    {
-        int16_t paired;
-
-        paired = (int16_t)((int16_t)s_pulse[ARM_JOINT_ARM2] - link_delta);
-
-        if (paired > (int16_t)s_joint_pulse_max[ARM_JOINT_ARM2])
-        {
-            paired = (int16_t)s_joint_pulse_max[ARM_JOINT_ARM2];
-        }
-        else if (paired < (int16_t)s_joint_pulse_min[ARM_JOINT_ARM2])
-        {
-            paired = (int16_t)s_joint_pulse_min[ARM_JOINT_ARM2];
-        }
-
-        if (paired != (int16_t)s_pulse[ARM_JOINT_ARM2])
-        {
-            s_pulse[ARM_JOINT_ARM2] = (uint16_t)paired;
-            s_last_pulse[ARM_JOINT_ARM2] = (uint16_t)paired;
-            Servo_Move(s_servo_id[ARM_JOINT_ARM2], (uint16_t)paired, time_ms);
-        }
-    }
-#endif
-
-    /* 标定用：节流 200 ms 打印一次当前关节与脉宽，停下来时最后一条就是终值 */
-    if ((uint32_t)(HAL_GetTick() - s_debug_log_tick) >= 200U)
-    {
-        s_debug_log_tick = HAL_GetTick();
-        LOG("[dbg] joint=%u pulse=%u j3=%u\r\n",
-            (unsigned)(s_debug_select_joint + 1U),
-            (unsigned)pulse,
-            (unsigned)s_pulse[ARM_JOINT_ARM2]);
-    }
-}

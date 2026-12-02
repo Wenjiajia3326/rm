@@ -84,14 +84,15 @@
 #define RC_BTN_ARM_PREPARE              0x01U   ///< 夹取预备：任意态->安全位 → 伸臂态
 #define RC_BTN_ARM_STOW                 0x02U   ///< 收纳：任意态 → 收纳位
 #define RC_BTN_ARM_SAFE                 0x04U   ///< 安全位：任意态 → 垂直安全位
-#define RC_BTN_ARM_SLOT                 0x08U   ///< 槽位：循环切换并移到位
+#define RC_BTN_ARM_SLOT                 0x08U   ///< 槽位：移到位
 #define RC_BTN_ROT_FAST_LEFT            0x10U   ///< 快速左旋（按住）；调试模式：选关节 1（底座）
 #define RC_BTN_ROT_FAST_RIGHT           0x20U   ///< 快速右旋（按住）；调试模式：选关节 2（下臂）
 #define RC_BTN_ROT_SLOW_LEFT            0x40U   ///< 精细左旋（按住）；调试模式：选关节 3（上臂）
 #define RC_BTN_ROT_SLOW_RIGHT           0x80U   ///< 精细右旋（按住）；调试模式：选关节 4（夹爪）
 
 /* btn_high：功能键 + 单控选择
- *   bit0 精细 / bit1 急停 / bit2~4 单控 1~3 号 / bit5 退出单控 / bit6~7 预留
+ *   bit0 精细 / bit1 急停 / bit2~4 单控 1~3 号 / bit5 退出单控
+ *   bit6 选下一个槽位 / bit7 快速松爪
  *   4 号（夹爪）不单列：默认模式下由右杆左右控制 */
 #define RC_BTN_FINE_MODE                0x01U   ///< 精细/修正切换（即时生效）；调试模式：粗调/细调
 #define RC_BTN_ESTOP                    0x02U   ///< 急停（软件备份，硬件急停独立）
@@ -99,6 +100,8 @@
 #define RC_BTN_SINGLE_J2                0x08U   ///< 单控 2 号（下臂）
 #define RC_BTN_SINGLE_J3                0x10U   ///< 单控 3 号（上臂）
 #define RC_BTN_SINGLE_EXIT              0x20U   ///< 退出单控，回到默认（高度 + 夹爪）
+#define RC_BTN_SLOT_NEXT                0x40U   ///< 选下一个槽位（只切换，不动作）
+#define RC_BTN_GRIP_OPEN                0x80U   ///< 快速松爪（夹具开到全开位）
 
 /* ===================== 自动流程（owner：电控B） ===================== */
 #define APP_AUTO_LAP_ENABLE             1       ///< 自动阶段是否绕圈：1=绕 / 0=不绕

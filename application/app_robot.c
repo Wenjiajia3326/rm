@@ -107,7 +107,7 @@ void App_Robot_Update(void)
             break;
 
         case APP_MODE_ARM_DEBUG_V:
-            /* 调试推进由 App_Remote_Update() 按摇杆调 App_Arm_Debug_Pulse_Update() */
+            /* 与比赛手动相同：右杆手轮 + 单控键 + 动作键，只是底盘被 drive_ok 禁掉 */
             break;
 
         case APP_MODE_CHASSIS_DEBUG_V:
