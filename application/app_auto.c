@@ -141,7 +141,7 @@ static void App_Auto_EnterStep(AutoStep_t step)
             break;
 
         case AUTO_STEP_PLACE:
-            App_Arm_Set_Action(ARM_ACT_PLACE);
+            App_Arm_Set_Action(ARM_ACT_SLOT);
 
             /* 动作没启动（载荷不对或臂正忙）就当场判失败，不干等超时 */
             if (App_Arm_IsBusy() == 0U)

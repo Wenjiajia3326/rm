@@ -221,22 +221,22 @@ static void App_Remote_HandleArmKeys(uint8_t pressed)
 
     if ((pressed & RC_BTN_ARM_READY) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_READY);
+        App_Arm_Set_Action(ARM_ACT_PREPARE);   /* A 夹取预备 */
     }
 
     if ((pressed & RC_BTN_ARM_PICK) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_PICK);
+        App_Arm_Set_Action(ARM_ACT_STOW);      /* B 收纳 */
     }
 
     if ((pressed & RC_BTN_ARM_PLACE) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_PLACE);
+        App_Arm_Set_Action(ARM_ACT_SLOT);      /* D 槽位 */
     }
 
     if ((pressed & RC_BTN_ARM_HOME) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_HOME);
+        App_Arm_Set_Action(ARM_ACT_SAFE);      /* C 安全位 */
     }
 }
 

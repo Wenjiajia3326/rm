@@ -22,22 +22,35 @@ typedef enum
     ARM_JOINT_NUM
 } ArmJoint_t;
 
+/** 机械臂姿态（按"最后完成的动作"推出来的，不是实测角度） */
+typedef enum
+{
+    ARM_POSE_OTHER = 0,     /**< 不在三个已知姿态里：上电中位 1500 / 停在半路 / 动作中 */
+    ARM_POSE_STOW,          /**< 收纳位：可全速行驶 */
+    ARM_POSE_SAFE,          /**< 垂直安全位：重心高，限速行驶 */
+    ARM_POSE_EXTENDED,      /**< 伸臂态（= 抓取/放置位）：最不稳，最低限速 */
+    ARM_POSE_NUM
+} ArmPose_t;
+
 /** 机构动作（对应手柄 A/B/C/D 键） */
 typedef enum
 {
     ARM_ACT_FREE = 0,       /**< 空闲 */
 
-    /** A: 回收纳位+伸出（空载->空载） */
-    ARM_ACT_READY,
+    /** 夹取预备：安全位 → 伸臂态 */
+    ARM_ACT_PREPARE,
 
-    /** B: 下降+夹紧+抬起（空载->携块） */
-    ARM_ACT_PICK,
+    /** 安全位：任意态 → 垂直安全位 */
+    ARM_ACT_SAFE,
 
-    /** C: 下降+松开+后撤（携块->空载） */
-    ARM_ACT_PLACE,
+    /** 收纳：任意态 → 收纳位 */
+    ARM_ACT_STOW,
 
-    /** D: 抬直+折叠+放到底盘（空载->空载） */
-    ARM_ACT_HOME
+    /** 槽位：移到当前槽位的姿态（slot 选槽，放入与取出共用） */
+    ARM_ACT_SLOT,
+
+    /** 张开夹爪：把夹具开到全开位（自动流程放块用；脉宽待标定） */
+    ARM_ACT_GRIP_OPEN
 } ArmAction_t;
 
 /**
@@ -48,12 +61,7 @@ typedef enum
  */
 void App_Arm_Init(void);
 
-/**
- * @brief 上电回中位：四个关节依次转到 1500
- * @param  无
- * @return 无
- * @note   自测结束后调用，避免被自测里的 PDST 打断
- */
+/** 上电回中位（自测之后调用；ARM_BOOT_TORQUE_ENABLE=0 时什么都不做） */
 void App_Arm_BootHome(void);
 
 /**
@@ -66,7 +74,7 @@ void App_Arm_Update(void);
 
 /**
  * @brief 请求执行一个动作
- * @param action 动作（ARM_ACT_READY / PICK / PLACE / HOME）
+ * @param action 动作（ARM_ACT_PREPARE / SAFE / STOW / SLOT）
  * @return 无
  * @note   执行中收到新请求会被忽略（打日志）；
  *         A/B 要求空载，C 要求携块，D 不限载荷，不满足则拒绝
@@ -101,23 +109,58 @@ void App_Arm_Stop(void);
  */
 uint8_t App_Arm_IsStowed(void);
 
+/**
+ * @brief 查询当前姿态
+ * @param  无
+ * @return ArmPose_t
+ * @note   供互锁限速用；ARM_POSE_OTHER 按最保守处理
+ */
+ArmPose_t App_Arm_GetPose(void);
 
 /**
- * @brief 调试模式下选中一个关节
- * @param joint 关节编号（ARM_JOINT_BASE / ARM1 / ARM2 / GRIP）
+ * @brief 进入单控：右杆只驱动指定关节
+ * @param joint 只接受 1/2/3 号；传 ARM_JOINT_GRIP 无效
  * @return 无
- * @note   只在 ARM_DEBUG 模式下调用；重复选同一个关节是幂等的
+ */
+void App_Arm_SelectSingleJoint(ArmJoint_t joint);
+
+/**
+ * @brief 退出单控，回到"右杆上下=高度、左右=夹爪"
+ * @param  无
+ * @return 无
+ */
+void App_Arm_ClearSingleJoint(void);
+
+/**
+ * @brief 查当前单控关节
+ * @param  无
+ * @return 关节号；ARM_JOINT_NUM = 默认模式
+ */
+ArmJoint_t App_Arm_GetSingleJoint(void);
+
+/**
+ * @brief 手轮推进（10 ms 调用一次）
+ * @param up_down    右杆上下 -100~100
+ * @param left_right 右杆左右 -100~100（仅默认模式使用）
+ * @param fine       1 = 细调
+ * @return 无
+ * @note  默认模式：上下 = 高度（J2/J3 联动保持夹爪水平），左右 = 夹爪
+ * @note  单控模式：上下 = 该关节，左右忽略
+ * @note  动作执行中（s_action != FREE）不响应，避免和动作表打架
  */
 void App_Arm_Debug_Select(ArmJoint_t joint);
 
 /**
- * @brief 调试模式 10 ms 推进：按摇杆推当前选中关节的脉宽
- * @param stick 摇杆前后量（-100~100，+ = 脉宽增）
- * @param fine  1 = 细调（100 脉宽/s），0 = 粗调（500 脉宽/s）
+ * @brief 调试模式：按摇杆推当前选中的关节
+ * @param stick 摇杆量 -100~100
+ * @param fine  1 = 细调
  * @return 无
- * @note   没选关节、或段表动作还在跑时直接返回；
- *         脉宽被夹在软限位内；本次上电第一推动作用长 T 缓动
+ * @note  没选关节、或动作表正在跑时不响应
  */
 void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine);
+
+void App_Arm_Stick_Update(int8_t up_down, int8_t left_right, uint8_t fine);
+
+
 
 #endif /* APP_ARM_H */

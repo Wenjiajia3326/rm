@@ -346,22 +346,22 @@ static void App_Selftest_ArmGuard(void)
 
     /* A 伸臂：要求空载，携块应被拒 */
     App_Robot_SetLoad(LOAD_CARRY_V);
-    App_Arm_Set_Action(ARM_ACT_READY);
+    App_Arm_Set_Action(ARM_ACT_PREPARE);
     App_Selftest_Report("arm A needs empty", (App_Arm_IsBusy() == 0U) ? 1U : 0U);
 
     /* C 放置：要求携块，空载应被拒 */
     App_Robot_SetLoad(LOAD_EMPTY_V);
-    App_Arm_Set_Action(ARM_ACT_PLACE);
+    App_Arm_Set_Action(ARM_ACT_SLOT);
     App_Selftest_Report("arm C needs block", (App_Arm_IsBusy() == 0U) ? 1U : 0U);
 
     /* C 携块：接受 */
     App_Robot_SetLoad(LOAD_CARRY_V);
-    App_Arm_Set_Action(ARM_ACT_PLACE);
+    App_Arm_Set_Action(ARM_ACT_SLOT);
     App_Selftest_Report("arm C accepts block", (App_Arm_IsBusy() != 0U) ? 1U : 0U);
 
     /* 执行中再来一个请求：忽略，原动作不变 */
-    App_Arm_Set_Action(ARM_ACT_PICK);
-    ok = (uint8_t)((App_Arm_IsBusy() != 0U) && (App_Arm_GetAction() == ARM_ACT_PLACE));
+    App_Arm_Set_Action(ARM_ACT_STOW);
+    ok = (uint8_t)((App_Arm_IsBusy() != 0U) && (App_Arm_GetAction() == ARM_ACT_SLOT));
     App_Selftest_Report("arm busy ignores new", ok);
 
     /* Stop：清动作，且不再算收纳 */
@@ -371,7 +371,7 @@ static void App_Selftest_ArmGuard(void)
 
     /* D 收回：不限载荷，携块也能进 */
     App_Robot_SetLoad(LOAD_CARRY_V);
-    App_Arm_Set_Action(ARM_ACT_HOME);
+    App_Arm_Set_Action(ARM_ACT_SAFE);
     App_Selftest_Report("arm D any load", (App_Arm_IsBusy() != 0U) ? 1U : 0U);
 
     App_Arm_Stop();
