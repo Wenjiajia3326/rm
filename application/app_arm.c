@@ -103,9 +103,9 @@ static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2200U, 2150U, 2150U, 
  * 全 0 时按任何动作键都不会有舵机动作（0 = 本段不发）。 */
 
 /* 夹取预备（其他态出发）：7 段
- *   段 1~5 = 到安全位，顺序同 s_plan_to_safe，但夹具目标不同（预备要微调）
- *   段 6~7 = 安全位 → 伸臂态，与 s_plan_extend 同一组动作 */
-static const ArmSegment_t s_plan_prepare[7] =
+ *   段 1~5 = 到安全位，顺序同 s_plan_other_to_safe，但夹具目标不同（预备要微调）
+ *   段 6~7 = 安全位 → 伸臂态，与 s_plan_safe_to_extend 同一组动作 */
+static const ArmSegment_t s_plan_other_to_extend[7] =
 {
     { { 0U, 0U, 0U, 1800U }, 500U },   /* 段 1 夹具 */
     { { 0U, 0U, 1050U, 0U }, 500U },   /* 段 2 上臂 */
@@ -117,15 +117,15 @@ static const ArmSegment_t s_plan_prepare[7] =
 };
 
 /* 安全位 → 伸臂态：2 段（收纳态走完展开后接这张） */
-static const ArmSegment_t s_plan_extend[2] =
+static const ArmSegment_t s_plan_safe_to_extend[2] =
 {
     { { 0U, 2050U, 0U, 0U }, 500U },   /* 段 1 下臂 */
     { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 2 上臂 */
 };
 
 
-/* 其他态 → 垂直安全位（收纳态走 s_plan_unstow，不走这张） */
-static const ArmSegment_t s_plan_to_safe[5] =
+/* 其他态 → 垂直安全位（收纳态走 s_plan_stow_to_safe，不走这张） */
+static const ArmSegment_t s_plan_other_to_safe[5] =
 {
     { { 0U, 0U, 0U, 1500U }, 500U }   /* 段 1 夹具 */,
     { { 0U, 0U, 1050U, 0U }, 500U }   /* 段 2 上臂 */,
@@ -139,7 +139,7 @@ static const ArmSegment_t s_plan_to_safe[5] =
  *   段 3  上臂（3 号）
  *   段 4  底座（1 号）第 1 个 90°
  *   段 5  底座（1 号）第 2 个 90° */
-static const ArmSegment_t s_plan_unstow[5] =
+static const ArmSegment_t s_plan_stow_to_safe[5] =
 {
     { { 0U, 0U, 1700U, 0U }, 500U }   /* 段 1 上臂 */,
     { { 0U, 1400U, 0U, 1500U }, 500U }   /* 段 2 下臂 + 夹具 */,
@@ -154,10 +154,10 @@ static const ArmSegment_t s_plan_unstow[5] =
  *   段 6    上臂
  *   段 7    下臂 + 夹具 同时（唯一一段双关节）
  *   段 8    上臂
- *   段 1~4 与 s_plan_to_safe 相同（同起点、同中间位）；
- *   段 5 与 s_plan_to_safe 的第 5 段【方向相反】：一个转到 2180，一个转到 800，
+ *   段 1~4 与 s_plan_other_to_safe 相同（同起点、同中间位）；
+ *   段 5 与 s_plan_other_to_safe 的第 5 段【方向相反】：一个转到 2180，一个转到 800，
  *         因为收纳要把臂折到车体另一侧。标定时分别记。 */
-static const ArmSegment_t s_plan_stow[8] =
+static const ArmSegment_t s_plan_other_to_stow[8] =
 {
     { { 0U, 0U, 0U, 1500U }, 500U }   /* 段 1 夹具 */,
     { { 0U, 0U, 1050U, 0U }, 500U }   /* 段 2 上臂 */,
@@ -226,16 +226,16 @@ static const char *App_Arm_ActionName(ArmAction_t action)
  * @param stowed     1 = 当前在收纳态
  * @param next_plan  输出：跑完第一张表后接着跑的表；0 = 没有
  * @return 第一张表；0 = 不用动（已在目标姿态）
- * @note  收纳态下先去安全位（s_plan_unstow），其他态直接按动作选表
+ * @note  收纳态下先去安全位（s_plan_stow_to_safe），其他态直接按动作选表
  */
 static const ArmPlan_t *App_Arm_Resolve_Plan(ArmAction_t action, uint8_t stowed,
                                              const ArmPlan_t **next_plan)
 {
-    static const ArmPlan_t plan_to_safe   = { s_plan_to_safe,  5U };
-    static const ArmPlan_t plan_unstow    = { s_plan_unstow,   5U };
-    static const ArmPlan_t plan_prepare   = { s_plan_prepare,  7U };
-    static const ArmPlan_t plan_extend    = { s_plan_extend,   2U };
-    static const ArmPlan_t plan_stow      = { s_plan_stow,     8U };
+    static const ArmPlan_t plan_other_to_safe   = { s_plan_other_to_safe,  5U };
+    static const ArmPlan_t plan_stow_to_safe    = { s_plan_stow_to_safe,   5U };
+    static const ArmPlan_t plan_other_to_extend   = { s_plan_other_to_extend,  7U };
+    static const ArmPlan_t plan_safe_to_extend    = { s_plan_safe_to_extend,   2U };
+    static const ArmPlan_t plan_other_to_stow      = { s_plan_other_to_stow,     8U };
     static const ArmPlan_t plan_slot_1    = { s_plan_slot_1,   2U };
     static const ArmPlan_t plan_slot_2    = { s_plan_slot_2,   2U };
     static const ArmPlan_t plan_grip_open = { s_plan_grip_open, 1U };
@@ -248,25 +248,25 @@ static const ArmPlan_t *App_Arm_Resolve_Plan(ArmAction_t action, uint8_t stowed,
 
             if (stowed != 0U)
             {
-                *next_plan = &plan_extend;                  /* 先展开到安全位，再伸出去 */
-                return &plan_unstow;
+                *next_plan = &plan_safe_to_extend;                  /* 先展开到安全位，再伸出去 */
+                return &plan_stow_to_safe;
             }
 
-            return &plan_prepare;                           /* 其他态：一张表走完 */
+            return &plan_other_to_extend;                           /* 其他态：一张表走完 */
 
         case ARM_ACT_SAFE:
-            return (stowed != 0U) ? &plan_unstow : &plan_to_safe;
+            return (stowed != 0U) ? &plan_stow_to_safe : &plan_other_to_safe;
 
         case ARM_ACT_SLOT:
             *next_plan = (App_Robot_GetLevel() >= 1U) ? &plan_slot_2 : &plan_slot_1;
-            return (stowed != 0U) ? &plan_unstow : 0;       /* 其他态直接进槽位表 */
+            return (stowed != 0U) ? &plan_stow_to_safe : 0;       /* 其他态直接进槽位表 */
 
         case ARM_ACT_STOW:
             if (stowed != 0U)
             {
                 return 0;                                   /* 已经在收纳位 */
             }
-            return &plan_stow;
+            return &plan_other_to_stow;
 
         case ARM_ACT_GRIP_OPEN:
             return &plan_grip_open;
