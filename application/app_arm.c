@@ -55,6 +55,9 @@ static int16_t s_debug_acc;
 /** 本次上电第一次动：用长 T 慢慢蹭 */
 static uint8_t s_debug_first_flag;
 
+/** 推杆日志节流：日志本身阻塞约 7ms，200ms 一条足够看，又不拖慢推杆 */
+static uint32_t s_jog_log_tick;
+
 /** 1 = 按约定在收纳位；上电先按"伸出"处理（保守） */
 static uint8_t s_arm_stowed;
 
@@ -244,6 +247,14 @@ static void App_Arm_Renew_State(void)
 void App_Arm_Init(void)
 {
     uint8_t joint;
+    static uint8_t s_boot_settled;
+
+    /* 只在第一次初始化时等舵机自检完成（自测里会重复调用 Init） */
+    if (s_boot_settled == 0U)
+    {
+        s_boot_settled = 1U;
+        HAL_Delay(ARM_BOOT_SETTLE_MS);
+    }
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
@@ -255,14 +266,38 @@ void App_Arm_Init(void)
     s_debug_acc = 0;
     s_debug_first_flag = 1U;
 
-    /* 开机释力：避免舵机上电自动冲向初始值 1500 */
+    /* 按 ARM_BOOT_TORQUE_ENABLE：1 = 上电锁定到 1500（标定基准），0 = 释力（更安全） */
     for (joint = 0U; joint < (uint8_t)ARM_JOINT_NUM; joint++)
     {
         s_pulse[joint] = 1500U;     /* 假设值：实际位置未知 */
         s_last_pulse[joint] = 1500U;
 
-        Servo_SetBootTorque(s_servo_id[joint], 0U);
+        Servo_SetBootTorque(s_servo_id[joint], ARM_BOOT_TORQUE_ENABLE);
+        HAL_Delay(ARM_BOOT_GAP_MS);     /* 指令之间留间隔，舵机来不及处理会丢 */
     }
+}
+
+/**
+ * @brief 上电回中位：四个关节依次慢慢转到 1500
+ * @param  无
+ * @return 无
+ * @note   仅在 ARM_BOOT_TORQUE_ENABLE 非 0 时执行；
+ *         发指令之间留间隔，避免舵机丢命令
+ */
+void App_Arm_BootHome(void)
+{
+#if (ARM_BOOT_TORQUE_ENABLE != 0)
+    uint8_t joint;
+
+    for (joint = 0U; joint < (uint8_t)ARM_JOINT_NUM; joint++)
+    {
+        s_pulse[joint] = 1500U;
+        s_last_pulse[joint] = 1500U;
+
+        Servo_Move(s_servo_id[joint], 1500U, ARM_BOOT_MOVE_MS);
+        HAL_Delay(ARM_BOOT_GAP_MS);
+    }
+#endif
 }
 
 void App_Arm_Update(void)
@@ -384,6 +419,7 @@ void App_Arm_Debug_Select(ArmJoint_t joint)
 {
     s_debug_select_joint = (uint8_t)joint;
     s_debug_acc = 0;
+    s_jog_log_tick = HAL_GetTick() - 200U;      /* 选完立刻能打第一条 */
 
     LOG("arm dbg: joint %u pulse=%u\r\n",
         (unsigned int)((uint8_t)joint + 1U), (unsigned int)s_pulse[joint]);
@@ -444,4 +480,13 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
     s_arm_stowed = 0U;                  /* 推过脉宽，不再算收纳 */
 
     Servo_Move(s_servo_id[s_debug_select_joint], (uint16_t)pulse, time_ms);
+
+    /* 推杆也打日志：每 200ms 一条，方便边推边看当前脉宽 */
+    if ((HAL_GetTick() - s_jog_log_tick) >= 200U)
+    {
+        s_jog_log_tick = HAL_GetTick();
+
+        LOG("arm dbg: joint %u pulse=%u\r\n",
+            (unsigned int)(s_debug_select_joint + 1U), (unsigned int)pulse);
+    }
 }

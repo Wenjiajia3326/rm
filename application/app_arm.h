@@ -49,6 +49,14 @@ typedef enum
 void App_Arm_Init(void);
 
 /**
+ * @brief 上电回中位：四个关节依次转到 1500
+ * @param  无
+ * @return 无
+ * @note   自测结束后调用，避免被自测里的 PDST 打断
+ */
+void App_Arm_BootHome(void);
+
+/**
  * @brief 10 ms 主环：推进当前动作的分段
  * @param  无
  * @return 无

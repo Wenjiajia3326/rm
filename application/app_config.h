@@ -75,6 +75,18 @@
 #define RC_STOP_RAMP_MS                 200U    ///< 摇杆归零/停车斜坡（ms）
 
 /* btn_low：动作键 + 旋转键（位定义） */
+/* ---- 上电回中位（标定基准） ---- */
+#define ARM_BOOT_TORQUE_ENABLE          1       ///< 1 = 上电锁定到 1500；0 = 释力（更安全）
+
+/* 上电后先等舵机自检完成，再发指令（主控比舵机启动快得多） */
+#define ARM_BOOT_SETTLE_MS              600U
+
+/* 每条回中位指令的时长；越大越慢越安全 */
+#define ARM_BOOT_MOVE_MS                2500U
+
+/* 相邻两条舵机指令的间隔（众灵总线建议 ≥100ms） */
+#define ARM_BOOT_GAP_MS                 100U
+
 #define RC_BTN_ARM_READY                0x01U   ///< A 伸臂准备（回收纳位→伸出）
 #define RC_BTN_ARM_PICK                 0x02U   ///< B 夹紧并抬起
 #define RC_BTN_ARM_HOME                 0x04U   ///< C 收回（丝印 C，收到收纳位）

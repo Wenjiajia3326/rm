@@ -164,6 +164,9 @@ void StartRobotTask(void *argument)
     (void)App_Selftest_Run();
 #endif
 
+    /* 自测结束后再回中位，避免被自测里的 PDST 打断 */
+    App_Arm_BootHome();
+
     // 仅启动一次，保存底盘是否准备成功。
     chassis_ready = App_Chassis_Start(); // 检查配置并初始化底盘，把启动结果保存下来。
 
