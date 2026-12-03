@@ -63,7 +63,7 @@ static int16_t s_stick_accumulator_left_right;
  *  底座：当前实测 750~2200；转舵盘 90° 避死区后为 800~2180（届时改这两个数）。
  *  夹具：12-01 实测 1300~1850（重装后的新值）。
  *  TODO(下臂)：上限待整机实测，暂按 2150 占位。 */
-static const uint16_t s_joint_pulse_min[ARM_JOINT_NUM] = { 750U,  750U, 1200U, 1300U };
+static const uint16_t s_joint_pulse_min[ARM_JOINT_NUM] = { 750U,  830U, 1200U, 1300U };
 static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2200U, 2150U, 2150U, 1850U };
 
 /** 推进速度：主环 10 ms 一次，满推每 tick 加多少脉宽（粗 500/s、细 100/s） */
@@ -79,109 +79,119 @@ static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2200U, 2150U, 2150U, 
  *  两个关节的绝对角之和恒定 -> 上臂倾角恒定 -> 夹爪保持水平（严格相等，非近似） */
 #define ARM_LINK_HEIGHT_ENABLE  1
 
-/* ===================== 动作表（脉宽 0 = 未标定，本段不发） =====================
- * 每个关节的顺序：{ 底座, 下臂, 上臂, 夹具 }
+/* ===================== 动作表 =====================
+ * 每个关节的顺序：{ 底座, 下臂, 上臂, 夹具 }；0 = 本段不发这个关节
  *
- * 标定阶段约定（2026-11-30 定）：
- *   1. 一段只动一个关节，其余三个填 0 —— 出错最多只影响一个关节一小段；
- *   2. 单段转角不超过 90°（≤667 脉宽），超了就拆成两段；
- *   3. T 先给 400~600 ms，看得清为准；
- *   4. 全部标定完，再把相邻且空间互不干涉的段合并。
- *
- * 全 0 时按任何动作键都不会有舵机动作（0 = 本段不发）。 */
+ * 每张表独立、内容允许重复 —— 任何一段都能单独微调。
+ * 起始姿态只有两种：收纳态与其它态，各用自己的一张。
+ * 底座：底盘未改，所有底座段一律 1500（不转）。 */
 
-/* 夹取预备（其他态出发）：7 段
- *   段 1~5 = 到安全位，顺序同 s_plan_to_safe，但夹具目标不同（预备要微调）
- *   段 6~7 = 安全位 → 伸臂态，与 s_plan_extend 同一组动作 */
-static const ArmSegment_t s_plan_prepare[7] =
+/* 其它态 → 伸臂态：7 段 */
+static const ArmSegment_t s_plan_other_to_extend[7] =
 {
     { { 0U, 0U, 0U, 1800U }, 500U },   /* 段 1 夹具 */
     { { 0U, 0U, 1050U, 0U }, 500U },   /* 段 2 上臂 */
     { { 0U, 1400U, 0U, 0U }, 500U },   /* 段 3 下臂 */
-    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 4 底座 第 1 个 90° */
-    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 5 底座 第 2 个 90°：TODO 待机械（800 或 2180） */
-    { { 0U, 2050U, 0U, 0U }, 700U },   /* 段 6 下臂（T 加长到 700ms） */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 4 底座 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 5 底座 */
+    { { 0U, 2050U, 0U, 0U }, 700U },   /* 段 6 下臂 */
     { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 7 上臂 */
 };
 
-/* 安全位 → 伸臂态：2 段（收纳态走完展开后接这张） */
-static const ArmSegment_t s_plan_extend[2] =
+/* 收纳态 → 伸臂态：7 段（展开 5 + 伸臂 2） */
+static const ArmSegment_t s_plan_stow_to_extend[7] =
 {
-    { { 0U, 2050U, 0U, 0U }, 500U },   /* 段 1 下臂 */
-    { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 2 上臂 */
+    { { 0U, 0U, 1700U, 0U }, 500U },   /* 段 1 上臂 */
+    { { 0U, 1400U, 0U, 1500U }, 500U },   /* 段 2 下臂 + 夹具 */
+    { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 3 上臂 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 4 底座 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 5 底座 */
+    { { 0U, 2050U, 0U, 0U }, 500U },   /* 段 6 下臂 */
+    { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 7 上臂 */
 };
 
+/* 其它态 → 安全位：5 段 */
+static const ArmSegment_t s_plan_other_to_safe[5] =
+{
+    { { 0U, 0U, 0U, 1500U }, 500U },   /* 段 1 夹具 */
+    { { 0U, 0U, 1050U, 0U }, 500U },   /* 段 2 上臂 */
+    { { 0U, 1400U, 0U, 0U }, 500U },   /* 段 3 下臂 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 4 底座 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 5 底座 */
+};
 
-/* 其他态 → 垂直安全位（收纳态走 s_plan_unstow，不走这张） */
-static const ArmSegment_t s_plan_to_safe[5] =
+/* 收纳态 → 安全位：5 段（展开） */
+static const ArmSegment_t s_plan_stow_to_safe[5] =
 {
-    { { 0U, 0U, 0U, 1500U }, 500U }   /* 段 1 夹具 */,
-    { { 0U, 0U, 1050U, 0U }, 500U }   /* 段 2 上臂 */,
-    { { 0U, 1400U, 0U, 0U }, 500U }   /* 段 3 下臂 */,
-    { { 1500U, 0U, 0U, 0U }, 500U }   /* 段 4 底座 第 1 个 90° */,
-    { { 0U, 0U, 0U, 0U }, 500U }   /* 段 5 底座 第 2 个 90°：TODO 待机械（800 或 2180） */
+    { { 0U, 0U, 1700U, 0U }, 500U },   /* 段 1 上臂 */
+    { { 0U, 1400U, 0U, 1500U }, 500U },   /* 段 2 下臂 + 夹具 */
+    { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 3 上臂 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 4 底座 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 5 底座 */
 };
-/* 收纳态 → 安全位（展开）：5 段
- *   段 1  上臂（3 号）
- *   段 2  下臂（2 号）+ 夹具（4 号）同时
- *   段 3  上臂（3 号）
- *   段 4  底座（1 号）第 1 个 90°
- *   段 5  底座（1 号）第 2 个 90° */
-static const ArmSegment_t s_plan_unstow[5] =
+
+/* 其它态 → 收纳位：8 段 */
+static const ArmSegment_t s_plan_other_to_stow[8] =
 {
-    { { 0U, 0U, 1700U, 0U }, 500U }   /* 段 1 上臂 */,
-    { { 0U, 1400U, 0U, 1500U }, 500U }   /* 段 2 下臂 + 夹具 */,
-    { { 0U, 0U, 1150U, 0U }, 500U }   /* 段 3 上臂 */,
-    { { 1500U, 0U, 0U, 0U }, 500U }   /* 段 4 底座 第 1 个 90° */,
-    { { 0U, 0U, 0U, 0U }, 500U }   /* 段 5 底座 第 2 个 90°：TODO 待机械 */
+    { { 0U, 0U, 0U, 1500U }, 500U },   /* 段 1 夹具 */
+    { { 0U, 0U, 1050U, 0U }, 500U },   /* 段 2 上臂 */
+    { { 0U, 1400U, 0U, 0U }, 500U },   /* 段 3 下臂 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 4 底座 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 5 底座 */
+    { { 0U, 0U, 1700U, 0U }, 500U },   /* 段 6 上臂 */
+    { { 0U, 845U, 0U, 1500U }, 500U },   /* 段 7 下臂 + 夹具 */
+    { { 0U, 0U, 2100U, 0U }, 500U },   /* 段 8 上臂 */
 };
-/* 收纳：任意态 → 收纳位（J2=770 / J3=2150）
- * 顺序：
- *   段 1~3  夹具 → 上臂 → 下臂
- *   段 4~5  底座转两个 90°（就是安全位的那两个，不重复）
- *   段 6    上臂
- *   段 7    下臂 + 夹具 同时（唯一一段双关节）
- *   段 8    上臂
- *   段 1~4 与 s_plan_to_safe 相同（同起点、同中间位）；
- *   段 5 与 s_plan_to_safe 的第 5 段【方向相反】：一个转到 2180，一个转到 800，
- *         因为收纳要把臂折到车体另一侧。标定时分别记。 */
-static const ArmSegment_t s_plan_stow[8] =
-{
-    { { 0U, 0U, 0U, 1500U }, 500U }   /* 段 1 夹具 */,
-    { { 0U, 0U, 1050U, 0U }, 500U }   /* 段 2 上臂 */,
-    { { 0U, 1400U, 0U, 0U }, 500U }   /* 段 3 下臂 */,
-    { { 1500U, 0U, 0U, 0U }, 500U }   /* 段 4 底座 第 1 个 90° */,
-    { { 0U, 0U, 0U, 0U }, 500U }   /* 段 5 底座 第 2 个 90°（与安全位反向）：TODO 待机械 */,
-    { { 0U, 0U, 1700U, 0U }, 500U }   /* 段 6 上臂 */,
-    { { 0U, 800U, 0U, 1500U }, 500U }   /* 段 7 下臂 + 夹具 */,
-    { { 0U, 0U, 2100U, 0U }, 500U }   /* 段 8 上臂 */
-};/* 槽位 1：移到槽位姿态（放入与取出共用） */
-static const ArmSegment_t s_plan_slot_1[2] =
+
+/* 其它态 → 槽位 1：2 段 */
+static const ArmSegment_t s_plan_other_to_slot_1[2] =
 {
     { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
     { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
 };
 
-/* 槽位 2 */
-static const ArmSegment_t s_plan_slot_2[2] =
+/* 其它态 → 槽位 2：2 段 */
+static const ArmSegment_t s_plan_other_to_slot_2[2] =
 {
     { { 0U, 0U, 0U, 0U }, 500U },   /* 段 1 待填 */
     { { 0U, 0U, 0U, 0U }, 500U },   /* 段 2 待填 */
 };
 
-/* 张开夹爪：只动夹具（自动流程放块用）；段 1 的 J4 填"全开"脉宽 */
+/* 收纳态 → 槽位 1：7 段（展开 5 + 槽位 2） */
+static const ArmSegment_t s_plan_stow_to_slot_1[7] =
+{
+    { { 0U, 0U, 1700U, 0U }, 500U },   /* 段 1 上臂 */
+    { { 0U, 1400U, 0U, 1500U }, 500U },   /* 段 2 下臂 + 夹具 */
+    { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 3 上臂 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 4 底座 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 5 底座 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 6 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 7 待填 */
+};
+
+/* 收纳态 → 槽位 2：7 段 */
+static const ArmSegment_t s_plan_stow_to_slot_2[7] =
+{
+    { { 0U, 0U, 1700U, 0U }, 500U },   /* 段 1 上臂 */
+    { { 0U, 1400U, 0U, 1500U }, 500U },   /* 段 2 下臂 + 夹具 */
+    { { 0U, 0U, 1150U, 0U }, 500U },   /* 段 3 上臂 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 4 底座 */
+    { { 1500U, 0U, 0U, 0U }, 500U },   /* 段 5 底座 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 6 待填 */
+    { { 0U, 0U, 0U, 0U }, 500U },   /* 段 7 待填 */
+};
+
+/* 张开夹爪：1 段 */
 static const ArmSegment_t s_plan_grip_open[1] =
 {
-    { { 0U, 0U, 0U, 1400U }, 400U }   /* 张开夹爪 */
+    { { 0U, 0U, 0U, 1400U }, 400U },
 };
+
 /** 当前动作 */
 static ArmAction_t s_action;
 
 /** 当前动作的分段表 */
 static const ArmPlan_t *s_plan;
-
-/** 第二张表：跑完 s_plan 自动接着跑（收纳态先展开再伸臂就是两段） */
-static const ArmPlan_t *s_plan_next;
 
 /** 当前段序号 */
 static uint8_t s_step;
@@ -209,52 +219,45 @@ static const char *App_Arm_ActionName(ArmAction_t action)
 }
 
 /**
- * @brief 按当前姿态决定要跑的表
- * @param action     动作
- * @param stowed     1 = 当前在收纳态
- * @param next_plan  输出：跑完第一张表后接着跑的表；0 = 没有
- * @return 第一张表；0 = 不用动（已在目标姿态）
- * @note  收纳态下先去安全位（s_plan_unstow），其他态直接按动作选表
+ * @brief 按当前姿态选一张表
+ * @param action 动作
+ * @param stowed 1 = 当前在收纳态
+ * @return 要跑的表；0 = 不用动（已在目标姿态）
+ * @note  每个动作"从收纳态 / 从其它态"各一张独立表，内容允许重复，
+ *        便于逐段微调
  */
-static const ArmPlan_t *App_Arm_Resolve_Plan(ArmAction_t action, uint8_t stowed,
-                                             const ArmPlan_t **next_plan)
+static const ArmPlan_t *App_Arm_Resolve_Plan(ArmAction_t action, uint8_t stowed)
 {
-    static const ArmPlan_t plan_to_safe   = { s_plan_to_safe,  5U };
-    static const ArmPlan_t plan_unstow    = { s_plan_unstow,   5U };
-    static const ArmPlan_t plan_prepare   = { s_plan_prepare,  7U };
-    static const ArmPlan_t plan_extend    = { s_plan_extend,   2U };
-    static const ArmPlan_t plan_stow      = { s_plan_stow,     8U };
-    static const ArmPlan_t plan_slot_1    = { s_plan_slot_1,   2U };
-    static const ArmPlan_t plan_slot_2    = { s_plan_slot_2,   2U };
-    static const ArmPlan_t plan_grip_open = { s_plan_grip_open, 1U };
-
-    *next_plan = 0;
+    static const ArmPlan_t plan_other_to_extend = { s_plan_other_to_extend, 7U };
+    static const ArmPlan_t plan_stow_to_extend  = { s_plan_stow_to_extend,  7U };
+    static const ArmPlan_t plan_other_to_safe   = { s_plan_other_to_safe,   5U };
+    static const ArmPlan_t plan_stow_to_safe    = { s_plan_stow_to_safe,    5U };
+    static const ArmPlan_t plan_other_to_stow   = { s_plan_other_to_stow,   8U };
+    static const ArmPlan_t plan_other_to_slot_1 = { s_plan_other_to_slot_1, 2U };
+    static const ArmPlan_t plan_other_to_slot_2 = { s_plan_other_to_slot_2, 2U };
+    static const ArmPlan_t plan_stow_to_slot_1  = { s_plan_stow_to_slot_1,  7U };
+    static const ArmPlan_t plan_stow_to_slot_2  = { s_plan_stow_to_slot_2,  7U };
+    static const ArmPlan_t plan_grip_open       = { s_plan_grip_open,       1U };
 
     switch (action)
     {
         case ARM_ACT_PREPARE:
-
-            if (stowed != 0U)
-            {
-                *next_plan = &plan_extend;                  /* 先展开到安全位，再伸出去 */
-                return &plan_unstow;
-            }
-
-            return &plan_prepare;                           /* 其他态：一张表走完 */
+            return (stowed != 0U) ? &plan_stow_to_extend : &plan_other_to_extend;
 
         case ARM_ACT_SAFE:
-            return (stowed != 0U) ? &plan_unstow : &plan_to_safe;
+            return (stowed != 0U) ? &plan_stow_to_safe : &plan_other_to_safe;
 
         case ARM_ACT_SLOT:
-            *next_plan = (App_Robot_GetSlot() >= 1U) ? &plan_slot_2 : &plan_slot_1;
-            return (stowed != 0U) ? &plan_unstow : 0;       /* 其他态直接进槽位表 */
+
+            if (App_Robot_GetSlot() >= 1U)
+            {
+                return (stowed != 0U) ? &plan_stow_to_slot_2 : &plan_other_to_slot_2;
+            }
+
+            return (stowed != 0U) ? &plan_stow_to_slot_1 : &plan_other_to_slot_1;
 
         case ARM_ACT_STOW:
-            if (stowed != 0U)
-            {
-                return 0;                                   /* 已经在收纳位 */
-            }
-            return &plan_stow;
+            return (stowed != 0U) ? 0 : &plan_other_to_stow;
 
         case ARM_ACT_GRIP_OPEN:
             return &plan_grip_open;
@@ -297,18 +300,6 @@ static void App_Arm_SendSegment(const ArmSegment_t *segment)
  */
 static void App_Arm_Renew_State(void)
 {
-    /* 还有第二张表：立刻接着跑，不算完成 */
-    if (s_plan_next != 0)
-    {
-        s_plan = s_plan_next;
-        s_plan_next = 0;
-        s_step = 0U;
-        s_step_tick = HAL_GetTick();
-
-        App_Arm_SendSegment(&s_plan->segments[0]);
-        return;
-    }
-
     LOG("arm done: %s\r\n", App_Arm_ActionName(s_action));
 
     /* 姿态按"刚走完的动作"推断；只动夹具的动作不改变姿态 */
@@ -352,12 +343,10 @@ void App_Arm_Init(void)
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
-    s_plan_next = 0;
     s_step = 0U;
     s_step_tick = 0U;
 
     s_pose = ARM_POSE_OTHER;  /* 上电回中位 1500，不属于三姿态 */
-    s_plan_next = 0;
     s_single_joint = ARM_JOINT_NUM;
     s_stick_accumulator_up_down = 0;
     s_stick_accumulator_left_right = 0;
@@ -426,7 +415,6 @@ void App_Arm_Update(void)
 void App_Arm_Set_Action(ArmAction_t action)
 {
     const ArmPlan_t *plan;
-    const ArmPlan_t *next_plan = 0;
 
     if (s_action != ARM_ACT_FREE)
     {
@@ -434,26 +422,16 @@ void App_Arm_Set_Action(ArmAction_t action)
         return;
     }
 
-    plan = App_Arm_Resolve_Plan(action, (uint8_t)((s_pose == ARM_POSE_STOW) ? 1U : 0U),
-                                &next_plan);
+    plan = App_Arm_Resolve_Plan(action, (uint8_t)((s_pose == ARM_POSE_STOW) ? 1U : 0U));
 
     if (plan == 0)
     {
-        if (next_plan == 0)
-        {
-            LOG("arm: %s 无需动作（已在目标姿态）\r\n", App_Arm_ActionName(action));
-            return;
-        }
-
-        plan = next_plan;           /* 第一张表为空，直接跑第二张 */
-        next_plan = 0;
+        LOG("arm: %s 无需动作（已在目标姿态）\r\n", App_Arm_ActionName(action));
+        return;
     }
-
-    /* 载荷守卫已删除：夹爪改手动后主控无法知道有无携块 */
 
     s_action = action;
     s_plan = plan;
-    s_plan_next = next_plan;
     s_step = 0U;
     s_step_tick = HAL_GetTick();
 
@@ -495,7 +473,6 @@ void App_Arm_Stop(void)
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
-    s_plan_next = 0;
     s_step = 0U;
 
     /* 单控也一并清掉：急停/失联后再推杆不该直接动某个关节 */
