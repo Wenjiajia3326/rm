@@ -666,6 +666,23 @@ void App_Arm_Stick_Update(int8_t up_down, int8_t left_right, uint8_t fine)
         return;             /* 动作执行中不响应，避免和动作表打架 */
     }
 
+    /* 互斥：一次只让一根轴生效，杆量小的那方忽略。
+     * 否则斜着推会"高度和夹爪同时走"，夹爪跟着抖。
+     * 两边相等时按高度处理（不能让摇杆出现"推了没反应"的死区）。 */
+    {
+        int16_t abs_up_down = (up_down < 0) ? (int16_t)(-up_down) : up_down;
+        int16_t abs_left_right = (left_right < 0) ? (int16_t)(-left_right) : left_right;
+
+        if (abs_up_down >= abs_left_right)
+        {
+            left_right = 0;
+        }
+        else
+        {
+            up_down = 0;
+        }
+    }
+
     rate = (fine != 0U) ? (int16_t)ARM_JOG_STEP_FINE : (int16_t)ARM_JOG_STEP_COARSE;
 
     s_stick_accumulator_up_down += (int16_t)((int16_t)up_down * rate);
