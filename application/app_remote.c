@@ -270,12 +270,7 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
     App_Remote_HandleFineKey(pressed_high);
     App_Remote_HandleEstop(pressed_high);
 
-    /* 原"高度键"→ 到槽位；原"载荷键"→ 选下一个槽位 */
-    if ((pressed_high & RC_BTN_SLOT_GO) != 0U)
-    {
-        App_Arm_Set_Action(ARM_ACT_SLOT);
-    }
-
+    /* 原"载荷键"→ 选下一个槽位（"到槽位"仍用 D 键） */
     if ((pressed_high & RC_BTN_SLOT_NEXT) != 0U)
     {
         App_Arm_SelectNextSlot();

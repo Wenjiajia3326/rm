@@ -87,10 +87,10 @@
 /* 相邻两条舵机指令的间隔（众灵总线建议 ≥100ms） */
 #define ARM_BOOT_GAP_MS                 100U
 
-#define RC_BTN_ARM_READY                0x01U   ///< A 伸臂准备（回收纳位→伸出）
-#define RC_BTN_ARM_PICK                 0x02U   ///< B 夹紧并抬起
-#define RC_BTN_ARM_HOME                 0x04U   ///< C 收回（丝印 C，收到收纳位）
-#define RC_BTN_ARM_PLACE                0x08U   ///< D 放置（丝印 D，下降+松开+后撤）
+#define RC_BTN_ARM_READY                0x01U   ///< A 键：夹取预备（到安全位再到伸臂态）
+#define RC_BTN_ARM_PICK                 0x02U   ///< B 键：收纳（到收纳位）
+#define RC_BTN_ARM_HOME                 0x04U   ///< C 键：安全位（到垂直安全位）
+#define RC_BTN_ARM_PLACE                0x08U   ///< D 键：到槽位（移到当前槽位）
 #define RC_BTN_ROT_FAST_LEFT            0x10U   ///< 快速左旋（按住）；调试模式：选关节 1（底座）
 #define RC_BTN_ROT_FAST_RIGHT           0x20U   ///< 快速右旋（按住）；调试模式：选关节 2（下臂）
 #define RC_BTN_ROT_SLOW_LEFT            0x40U   ///< 精细左旋（按住）；调试模式：选关节 3（上臂）
@@ -99,8 +99,7 @@
 /* btn_high：仅 2 个功能键，其余 6 位预留 */
 #define RC_BTN_FINE_MODE                0x01U   ///< 精细/修正切换（即时生效）；调试模式：粗调/细调
 #define RC_BTN_ESTOP                    0x02U   ///< 急停（软件备份，硬件急停独立）
-#define RC_BTN_SLOT_GO                  0x04U   ///< 到槽位（原"高度键"改）
-#define RC_BTN_SLOT_NEXT                0x08U   ///< 选下一个槽位（原"载荷键"改）
+#define RC_BTN_SLOT_NEXT                0x08U   ///< 选下一个槽位（原"载荷键"改；"到槽位"用 btn_low 的 D 键）
 
 /* ===================== 自动流程（owner：电控B） ===================== */
 #define APP_AUTO_LAP_ENABLE             1       ///< 自动阶段是否绕圈：1=绕 / 0=不绕
