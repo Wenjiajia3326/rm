@@ -81,10 +81,8 @@ static uint8_t Remote_IsFieldValid(const RemoteData_t *data)
         return 0U;
     }
 
-    if (data->level >= LEVEL_NUM)
-    {
-        return 0U;
-    }
+    /* level 字段不再参与判定：槽位索引由主控自己维护（选槽位键循环），
+     * 旧手柄仍会发 0~4 的高度档，不能因为越界就丢整帧 */
 
     if (data->load > LOAD_CARRY_V)
     {

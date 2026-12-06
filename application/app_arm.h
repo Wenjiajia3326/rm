@@ -29,6 +29,7 @@ typedef enum
     ARM_POSE_STOW,          /**< 收纳位：可全速行驶 */
     ARM_POSE_SAFE,          /**< 垂直安全位：重心高，限速行驶 */
     ARM_POSE_EXTENDED,      /**< 伸臂态（= 抓取/放置位）：最不稳，最低限速 */
+    ARM_POSE_SLOT,          /**< 槽位态：在某个槽位上（回安全位要单独一张表） */
     ARM_POSE_NUM
 } ArmPose_t;
 
@@ -122,6 +123,20 @@ ArmPose_t App_Arm_GetPose(void);
  * @param joint 只接受 1/2/3 号；传 ARM_JOINT_GRIP 无效
  * @return 无
  */
+/**
+ * @brief 选下一个槽位（只切换索引，不动作）
+ * @param  无
+ * @return 无
+ */
+void App_Arm_SelectNextSlot(void);
+
+/**
+ * @brief 取当前槽位索引
+ * @param  无
+ * @return 0 ~ ARM_SLOT_AMOUNT-1
+ */
+uint8_t App_Arm_GetSlotIndex(void);
+
 void App_Arm_SelectSingleJoint(ArmJoint_t joint);
 
 /**

@@ -99,6 +99,8 @@
 /* btn_high：仅 2 个功能键，其余 6 位预留 */
 #define RC_BTN_FINE_MODE                0x01U   ///< 精细/修正切换（即时生效）；调试模式：粗调/细调
 #define RC_BTN_ESTOP                    0x02U   ///< 急停（软件备份，硬件急停独立）
+#define RC_BTN_SLOT_GO                  0x04U   ///< 到槽位（原"高度键"改）
+#define RC_BTN_SLOT_NEXT                0x08U   ///< 选下一个槽位（原"载荷键"改）
 
 /* ===================== 自动流程（owner：电控B） ===================== */
 #define APP_AUTO_LAP_ENABLE             1       ///< 自动阶段是否绕圈：1=绕 / 0=不绕
@@ -119,7 +121,7 @@
 /* ---- 数量：仅用于数组长度与边界检查，不对应任何取值 ---- */
 #define APP_MODE_NUM                    5U      ///< 模式数量
 #define TERRAIN_NUM                     2U      ///< 地形档数量（平路/颠簸；隧道=平地，不再单列）
-#define LEVEL_NUM                       5U      ///< 高度档数量（2026-11-23 改为 5 档）
+#define ARM_SLOT_AMOUNT                 2U      ///< 槽位数量（待机械确定）
 
 /* ===================== 五、舵机（owner：电控B，数值待机械B 标定） ===================== */
 #define SERVO_ID_BASE                   1U      ///< 底座旋转（单轴，机械B 串联顺序 1）
