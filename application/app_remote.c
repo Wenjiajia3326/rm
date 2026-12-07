@@ -187,8 +187,7 @@ static void App_Remote_HandleFunctionKeys(uint8_t pressed)
     if ((pressed & RC_BTN_SLOT_NEXT) != 0U)
     {
         /* 只切槽位，不动作；按完再按 btn_low 的槽位键才会移过去 */
-        App_Robot_SetSlot((uint8_t)((App_Robot_GetSlot() + 1U) % ARM_SLOT_AMOUNT));
-        LOG("slot -> %u\r\n", (unsigned int)App_Robot_GetSlot());
+        App_Arm_SelectNextSlot();
     }
 
     if ((pressed & RC_BTN_GRIP_OPEN) != 0U)
