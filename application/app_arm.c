@@ -46,6 +46,9 @@ static uint16_t s_pulse[ARM_JOINT_NUM];
 /** 最后一次真正下发的脉宽（判断有没有变化用） */
 static uint16_t s_last_pulse[ARM_JOINT_NUM];
 
+/** 动作诊断日志：1 = 打动作选中的表、每段发的脉宽（排查"位置时对时不对"） */
+#define ARM_SEGMENT_LOG_ENABLE  0
+
 /** 当前姿态：按"最后完成的动作"推出，未实测 */
 static ArmPose_t s_pose;
 
@@ -373,6 +376,12 @@ static void App_Arm_SendSegment(const ArmSegment_t *segment)
         s_pulse[joint] = segment->pulse[joint];   /* 记账跟着动作走 */
         s_last_pulse[joint] = segment->pulse[joint];
 
+#if (ARM_SEGMENT_LOG_ENABLE != 0)
+        LOG("seg: id=%u P=%u T=%u\r\n",
+            (unsigned int)s_servo_id[joint], (unsigned int)segment->pulse[joint],
+            (unsigned int)segment->time_ms);
+#endif
+
         Servo_Move(s_servo_id[joint], segment->pulse[joint], segment->time_ms);
     }
 }
@@ -535,7 +544,9 @@ void App_Arm_Set_Action(ArmAction_t action)
     s_step = 0U;
     s_step_tick = HAL_GetTick();
 
-    LOG("arm start: %s\r\n", App_Arm_ActionName(action));
+    LOG("arm start: %s pose=%u slot=%u segs=%u\r\n",
+        App_Arm_ActionName(action), (unsigned int)s_pose,
+        (unsigned int)s_slot_index, (unsigned int)plan->step_amount);
 
     App_Arm_SendSegment(&s_plan->segments[0]);
 }
@@ -567,8 +578,10 @@ void App_Arm_Stop(void)
     if (s_action != ARM_ACT_FREE)
     {
         LOG("arm stop: %s\r\n", App_Arm_ActionName(s_action));
-        s_pose = ARM_POSE_OTHER;  /* 停在半路 */
     }
+
+    /* 停止 = 释力，臂会落下 / 被人推开，实际位置不再确定 → 一律按"其他态"记 */
+    s_pose = ARM_POSE_OTHER;
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
@@ -581,7 +594,7 @@ void App_Arm_Stop(void)
     s_stick_accumulator_up_down = 0;
     s_stick_accumulator_left_right = 0;
 
-    /* 停在当前位置：不读回角度，靠舵机自身的 PDST 保持 */
+    /* 停止 = 释力（PDST）：臂会自然落下，人可以用手摆到安全位再继续 */
     for (joint = 0U; joint < (uint8_t)ARM_JOINT_NUM; joint++)
     {
         Servo_Stop(s_servo_id[joint]);
@@ -623,13 +636,28 @@ static void App_Arm_Jog_Joint(ArmJoint_t joint, int16_t delta)
     s_pulse[joint] = (uint16_t)pulse;
     s_last_pulse[joint] = (uint16_t)pulse;
 
-    /* 只有动了臂（1/2/3 号）才让姿态失效；夹爪开合不改变臂的姿态 */
-    if (joint != ARM_JOINT_GRIP)
-    {
-        s_pose = ARM_POSE_OTHER;
-    }
+    /* 微调不改变姿态：允许在收纳态/伸臂态/槽位态下直接修位置，
+     * 修完仍按原姿态选表（否则一推杆姿态就丢，后续动作会走错路） */
 
     Servo_Move(s_servo_id[joint], (uint16_t)pulse, ARM_JOG_T_MS);
+}
+
+/** 状态快照节流（3 秒一条） */
+static uint32_t s_status_log_tick;
+
+void App_Arm_LogStatus(void)
+{
+    if ((HAL_GetTick() - s_status_log_tick) < 3000U)
+    {
+        return;
+    }
+
+    s_status_log_tick = HAL_GetTick();
+
+    LOG("arm st: act=%u pose=%u slot=%u P=[%u,%u,%u,%u]\r\n",
+        (unsigned int)s_action, (unsigned int)s_pose, (unsigned int)s_slot_index,
+        (unsigned int)s_pulse[0], (unsigned int)s_pulse[1],
+        (unsigned int)s_pulse[2], (unsigned int)s_pulse[3]);
 }
 
 void App_Arm_SelectNextSlot(void)
@@ -733,7 +761,7 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
 
     s_pulse[s_debug_select_joint] = (uint16_t)pulse;
     s_last_pulse[s_debug_select_joint] = (uint16_t)pulse;
-    s_pose = ARM_POSE_OTHER;            /* 推过脉宽，位置不再确定 */
+    /* 微调不改变姿态，理由同 App_Arm_Jog_Joint */
 
     Servo_Move(s_servo_id[s_debug_select_joint], (uint16_t)pulse, time_ms);
 

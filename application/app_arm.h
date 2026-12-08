@@ -128,6 +128,19 @@ ArmPose_t App_Arm_GetPose(void);
  * @param  无
  * @return 无
  */
+/**
+ * @brief 舵机输出开关
+ * @param enable 0 = 只走状态机不发指令（自测用）；1 = 正常输出
+ * @return 无
+ */
+/**
+ * @brief 每秒打一条机械臂状态快照（动作/姿态/槽位/四关节脉宽）
+ * @param  无
+ * @return 无
+ * @note   卡住不动时看这条，能直接判断是"忙死"还是"选错表"
+ */
+void App_Arm_LogStatus(void);
+
 void App_Arm_SelectNextSlot(void);
 
 /**
