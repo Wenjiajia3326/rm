@@ -581,32 +581,41 @@ ArmPose_t App_Arm_GetPose(void)
 
 void App_Arm_Stop(void)
 {
-    uint8_t joint;
-
+    /* 中止当前动作，但【不释力】：舵机会保持上一个目标位置。
+     * 模式切换、链路丢失、自测都走这里 —— 这些场景臂不该掉下来。 */
     if (s_action != ARM_ACT_FREE)
     {
         LOG("arm stop: %s\r\n", App_Arm_ActionName(s_action));
+        s_pose = ARM_POSE_OTHER;    /* 走到一半被中止，位置不再确定 */
     }
-
-    /* 停止 = 释力，臂会落下 / 被人推开，实际位置不再确定 → 一律按"其他态"记 */
-    s_pose = ARM_POSE_OTHER;
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
     s_step = 0U;
 
-    /* 单控也一并清掉：急停/失联后再推杆不该直接动某个关节 */
     s_single_joint = ARM_JOINT_NUM;
     s_debug_select_joint = (uint8_t)ARM_JOINT_NUM;
     s_debug_acc = 0;
     s_stick_accumulator_up_down = 0;
     s_stick_accumulator_left_right = 0;
+}
 
-    /* 停止 = 释力（PDST）：臂会自然落下，人可以用手摆到安全位再继续 */
+void App_Arm_Release(void)
+{
+    uint8_t joint;
+
+    /* 急停专用：中止动作 + 四个关节 PDST 释力，臂会落下，
+     * 人可以用手摆到安全位再继续。 */
+    App_Arm_Stop();
+
+    s_pose = ARM_POSE_OTHER;        /* 释力后位置一定不确定 */
+
     for (joint = 0U; joint < (uint8_t)ARM_JOINT_NUM; joint++)
     {
         Servo_Stop(s_servo_id[joint]);
     }
+
+    LOG("arm release (PDST)\r\n");
 }
 
 /**

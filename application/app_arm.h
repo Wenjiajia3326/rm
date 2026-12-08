@@ -103,6 +103,14 @@ ArmAction_t App_Arm_GetAction(void);
 void App_Arm_Stop(void);
 
 /**
+ * @brief 急停专用：中止动作 + 四个关节释力（PDST）
+ * @param  无
+ * @return 无
+ * @note   只有急停会调这个；模式切换/链路丢失用 App_Arm_Stop()，臂保持不动
+ */
+void App_Arm_Release(void);
+
+/**
  * @brief 查询机械臂是否在收纳位
  * @return 1 = 收纳（可全速行驶）；0 = 伸出或位置不确定（限速）
  * @note   按"最后完成的动作"约定推出来的，不是实测角度；
