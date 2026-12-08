@@ -108,7 +108,7 @@ static void App_Remote_ApplyStick(int8_t vx_raw, int8_t vy_raw)
     }
 
     s_vx = vx;
-    s_vy = vy;
+    s_vy = (int8_t)(-vy);       /* 实测左右相反，取反（电控A 2026-12-08） */
 }
 
 /**
@@ -118,21 +118,24 @@ static void App_Remote_ApplyStick(int8_t vx_raw, int8_t vy_raw)
  */
 static void App_Remote_ApplyRotate(uint8_t btn_low)
 {
+    /* 旋转方向：实测"左旋/右旋"与车体实际相反，这里按实际方向给（电控A 2026-12-08）
+     *   左  → +wz
+     *   右  → -wz */
     if ((btn_low & RC_BTN_ROT_FAST_LEFT) != 0U)
-    {
-        s_wz = (int8_t)(-RC_ROT_FAST_PCT);
-    }
-    else if ((btn_low & RC_BTN_ROT_FAST_RIGHT) != 0U)
     {
         s_wz = (int8_t)RC_ROT_FAST_PCT;
     }
+    else if ((btn_low & RC_BTN_ROT_FAST_RIGHT) != 0U)
+    {
+        s_wz = (int8_t)(-RC_ROT_FAST_PCT);
+    }
     else if ((btn_low & RC_BTN_ROT_SLOW_LEFT) != 0U)
     {
-        s_wz = (int8_t)(-RC_ROT_SLOW_PCT);
+        s_wz = (int8_t)RC_ROT_SLOW_PCT;
     }
     else if ((btn_low & RC_BTN_ROT_SLOW_RIGHT) != 0U)
     {
-        s_wz = (int8_t)RC_ROT_SLOW_PCT;
+        s_wz = (int8_t)(-RC_ROT_SLOW_PCT);
     }
     else
     {
