@@ -184,6 +184,7 @@ void StartRobotTask(void *argument)
         App_Vision_Update(); // 处理视觉路线、灯色和在线状态。
         App_Robot_Update();  // 推进整机状态：自动流程、调试推进。
         App_Arm_Update();    // 推进机械臂分段动作。
+        App_Arm_LogStatus(); // 每秒一条状态快照（排查卡死/位置偏移）
 
         current_ms = HAL_GetTick(); // 记录本轮实际开始处理的毫秒时刻。
         elapsed_ms = current_ms - previous_ms; // 本次减上次，得到实际间隔。

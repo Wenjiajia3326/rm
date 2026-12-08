@@ -170,9 +170,12 @@ static void App_Remote_HandleEstop(uint8_t pressed)
         return;
     }
 
+    /* 急停 = 只卸力：机械臂 PDST，人可以用手摆到安全位后继续；
+     * 底盘杆量清零，模式保持不变（否则动作键/微调全被门控挡死）。 */
     App_Remote_StopMotion();
-    App_Robot_ApplyMode(APP_MODE_INIT_V);
-    LOG("ESTOP (software)\r\n");
+    App_Arm_Stop();
+
+    LOG("ESTOP: 卸力，模式保持\r\n");
 }
 
 /**

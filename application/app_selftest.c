@@ -420,6 +420,7 @@ uint8_t App_Selftest_Run(void)
 
     LOG("---- selftest begin ----\r\n");
 
+
     App_Selftest_Crc();
     App_Selftest_Remote();
     App_Selftest_Vision();
