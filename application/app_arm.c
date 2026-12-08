@@ -85,8 +85,16 @@ static const uint16_t s_joint_pulse_min[ARM_JOINT_NUM] = { 750U,  830U, 1000U, 1
 static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2200U, 2150U, 2150U, 1850U };
 
 /** 推进速度：主环 10 ms 一次，满推每 tick 加多少脉宽（粗 500/s、细 100/s） */
-#define ARM_JOG_STEP_COARSE   5
-#define ARM_JOG_STEP_FINE     1
+#define ARM_JOG_STEP_COARSE   3     /* 粗调：满推 300 脉宽/秒（原 5 = 500，太快） */
+#define ARM_JOG_STEP_FINE     2     /* 细调：满推 200 脉宽/秒（原 1 = 100，太慢） */
+
+/* 夹爪倍率：夹具行程只有 1300~1850 = 550 脉宽，比 1/2/3 号的 1150~1450 短一半多，
+ * 同样速率推起来会明显"慢半拍"，这里按行程比例放大。 */
+#define ARM_JOG_GRIP_SCALE    3
+
+/* 摇杆方向：+1 = 推上去脉宽增大；-1 = 推上去脉宽减小。
+ * 实测 2、3 号推上去是"放下"，反人类，所以取 -1（2026-12-08 操作手反馈） */
+static const int8_t s_jog_direction[ARM_JOINT_NUM] = { 1, -1, -1, 1 };
 
 /** 指令 T 只影响平滑、不影响速度；给大了松手后还会多走一段 */
 #define ARM_JOG_T_MS   50U
@@ -617,6 +625,13 @@ static void App_Arm_Jog_Joint(ArmJoint_t joint, int16_t delta)
         return;
     }
 
+    /* 方向 + 夹爪倍率统一在这里处理，调用方不用管 */
+    delta = (int16_t)(delta * s_jog_direction[joint]);
+    if (joint == ARM_JOINT_GRIP)
+    {
+        delta = (int16_t)(delta * ARM_JOG_GRIP_SCALE);
+    }
+
     pulse = (int16_t)s_pulse[joint] + delta;
 
     if (pulse > (int16_t)s_joint_pulse_max[joint])
@@ -730,6 +745,13 @@ void App_Arm_Debug_Pulse_Update(int8_t stick, uint8_t fine)
     if (delta == 0)
     {
         return;             /* 累加还没到一个脉宽 */
+    }
+
+    /* 方向 + 夹爪倍率（与 App_Arm_Jog_Joint 保持一致） */
+    delta = (int16_t)(delta * s_jog_direction[s_debug_select_joint]);
+    if (s_debug_select_joint == (uint8_t)ARM_JOINT_GRIP)
+    {
+        delta = (int16_t)(delta * ARM_JOG_GRIP_SCALE);
     }
 
     pulse = (int16_t)s_pulse[s_debug_select_joint] + delta;
