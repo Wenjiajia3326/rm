@@ -70,8 +70,15 @@ static const uint16_t s_joint_pulse_min[ARM_JOINT_NUM] = { 750U,  830U, 1000U, 1
 static const uint16_t s_joint_pulse_max[ARM_JOINT_NUM] = { 2200U, 2150U, 2150U, 1850U };
 
 /** 推进速度：主环 10 ms 一次，满推每 tick 加多少脉宽（粗 500/s、细 100/s） */
-#define ARM_JOG_STEP_COARSE   5
-#define ARM_JOG_STEP_FINE     1
+#define ARM_JOG_STEP_COARSE   3     /* 粗调：满推 300 脉宽/秒（原 5 = 500，太快） */
+#define ARM_JOG_STEP_FINE     2     /* 细调：满推 200 脉宽/秒（原 1 = 100，太慢） */
+
+/* 夹爪倍率：夹具行程只有 550 脉宽，比 1/2/3 号短一半多，同样速率推起来明显慢 */
+#define ARM_JOG_GRIP_SCALE    3
+
+/* 摇杆方向：+1 = 推上去脉宽增大；-1 = 推上去脉宽减小
+ * 实测 2、3 号推上去是"放下"，反人类，所以取 -1（2026-12-08 操作手反馈） */
+static const int8_t s_jog_direction[ARM_JOINT_NUM] = { 1, -1, -1, 1 };
 
 /** 指令 T 只影响平滑、不影响速度；给大了松手后还会多走一段 */
 #define ARM_JOG_T_MS   50U
@@ -547,28 +554,39 @@ ArmPose_t App_Arm_GetPose(void)
 
 void App_Arm_Stop(void)
 {
-    uint8_t joint;
-
+    /* 中止当前动作，但【不释力】：舵机会保持上一个目标位置。
+     * 模式切换、链路丢失、自测都走这里 —— 这些场景臂不该掉下来。 */
     if (s_action != ARM_ACT_FREE)
     {
         LOG("arm stop: %s\r\n", App_Arm_ActionName(s_action));
-        s_pose = ARM_POSE_OTHER;  /* 停在半路 */
+        s_pose = ARM_POSE_OTHER;    /* 走到一半被中止，位置不再确定 */
     }
 
     s_action = ARM_ACT_FREE;
     s_plan = 0;
     s_step = 0U;
 
-    /* 单控也一并清掉：急停/失联后再推杆不该直接动某个关节 */
     s_single_joint = ARM_JOINT_NUM;
     s_stick_accumulator_up_down = 0;
     s_stick_accumulator_left_right = 0;
+}
 
-    /* 停在当前位置：不读回角度，靠舵机自身的 PDST 保持 */
+void App_Arm_Release(void)
+{
+    uint8_t joint;
+
+    /* 急停专用：中止动作 + 四个关节 PDST 释力，臂会落下，
+     * 人可以用手摆到安全位再继续。 */
+    App_Arm_Stop();
+
+    s_pose = ARM_POSE_OTHER;        /* 释力后位置一定不确定 */
+
     for (joint = 0U; joint < (uint8_t)ARM_JOINT_NUM; joint++)
     {
         Servo_Stop(s_servo_id[joint]);
     }
+
+    LOG("arm release (PDST)\r\n");
 }
 
 /**
@@ -585,6 +603,13 @@ static void App_Arm_Jog_Joint(ArmJoint_t joint, int16_t delta)
     if (delta == 0)
     {
         return;
+    }
+
+    /* 方向 + 夹爪倍率统一在这里处理，调用方不用管 */
+    delta = (int16_t)(delta * s_jog_direction[joint]);
+    if (joint == ARM_JOINT_GRIP)
+    {
+        delta = (int16_t)(delta * ARM_JOG_GRIP_SCALE);
     }
 
     pulse = (int16_t)s_pulse[joint] + delta;
@@ -606,11 +631,8 @@ static void App_Arm_Jog_Joint(ArmJoint_t joint, int16_t delta)
     s_pulse[joint] = (uint16_t)pulse;
     s_last_pulse[joint] = (uint16_t)pulse;
 
-    /* 只有动了臂（1/2/3 号）才让姿态失效；夹爪开合不改变臂的姿态 */
-    if (joint != ARM_JOINT_GRIP)
-    {
-        s_pose = ARM_POSE_OTHER;
-    }
+    /* 微调不改变姿态：允许在收纳态/伸臂态/槽位态下直接修位置，
+     * 修完仍按原姿态选表（否则一推杆姿态就丢，后续动作会走错路） */
 
     Servo_Move(s_servo_id[joint], (uint16_t)pulse, ARM_JOG_T_MS);
 }

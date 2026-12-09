@@ -15,7 +15,7 @@
 static int8_t s_vx;
 
 /** 软件急停锁存：1 = 锁存中，期间忽略帧里的 mode 与全部操作 */
-static uint8_t s_estop_latched;
+
 
 /** 右杆上下：默认管高度，单控时管选中的关节 */
 static int8_t s_vx2;
@@ -67,7 +67,6 @@ static void App_Remote_StopMotion(void)
     s_vy = 0;
     s_vx2 = 0;
     s_vy2 = 0;
-    s_estop_latched = 0U;
     s_wz = 0;
 }
 
@@ -120,7 +119,7 @@ static void App_Remote_ApplyStick(int8_t vx_raw, int8_t vy_raw)
     }
 
     s_vx = vx;
-    s_vy = vy;
+    s_vy = (int8_t)(-vy);       /* 实测左右相反，取反（电控A 2026-12-08） */
 }
 
 /**
@@ -130,21 +129,24 @@ static void App_Remote_ApplyStick(int8_t vx_raw, int8_t vy_raw)
  */
 static void App_Remote_ApplyRotate(uint8_t btn_low)
 {
+    /* 旋转方向：实测"左旋/右旋"与车体实际相反，按实际给（电控A 2026-12-08）
+     *   左 → +wz
+     *   右 → -wz */
     if ((btn_low & RC_BTN_ROT_FAST_LEFT) != 0U)
-    {
-        s_wz = (int8_t)(-RC_ROT_FAST_PCT);
-    }
-    else if ((btn_low & RC_BTN_ROT_FAST_RIGHT) != 0U)
     {
         s_wz = (int8_t)RC_ROT_FAST_PCT;
     }
+    else if ((btn_low & RC_BTN_ROT_FAST_RIGHT) != 0U)
+    {
+        s_wz = (int8_t)(-RC_ROT_FAST_PCT);
+    }
     else if ((btn_low & RC_BTN_ROT_SLOW_LEFT) != 0U)
     {
-        s_wz = (int8_t)(-RC_ROT_SLOW_PCT);
+        s_wz = (int8_t)RC_ROT_SLOW_PCT;
     }
     else if ((btn_low & RC_BTN_ROT_SLOW_RIGHT) != 0U)
     {
-        s_wz = (int8_t)RC_ROT_SLOW_PCT;
+        s_wz = (int8_t)(-RC_ROT_SLOW_PCT);
     }
     else
     {
@@ -262,27 +264,14 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
     uint8_t pressed_low;
     uint8_t pressed_high;
 
-    /* 软件急停优先：锁存期间丢弃整帧，连 mode 也不应用。
-     * 否则手柄一直发 mode=2，下一帧就把手动模式写回来，急停等于没按。 */
-    if ((data->btn_high & RC_BTN_ESTOP) != 0U)
+    /* 急停：按下沿只卸力（机械臂 PDST），不改模式、不锁存。
+     * 模式下按键/微调照常可用，人可以用手把臂摆到安全位后继续。 */
+    if (((data->btn_high & RC_BTN_ESTOP) != 0U) &&
+        ((s_prev_btn_high & RC_BTN_ESTOP) == 0U))
     {
-        if (s_estop_latched == 0U)
-        {
-            s_estop_latched = 1U;
-            App_Remote_StopMotion();
-            App_Robot_ApplyMode(APP_MODE_INIT_V);
-            LOG("ESTOP latched\r\n");
-        }
-
-        s_prev_btn_low = data->btn_low;
-        s_prev_btn_high = data->btn_high;
-        return;
-    }
-
-    if (s_estop_latched != 0U)
-    {
-        s_estop_latched = 0U;
-        LOG("ESTOP released\r\n");
+        App_Remote_StopMotion();
+        App_Arm_Release();
+        LOG("ESTOP: 卸力（模式保持）\r\n");
     }
 
     /* 状态字段：直接应用（值不变也无害） */
