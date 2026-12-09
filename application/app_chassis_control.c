@@ -11,6 +11,33 @@ static ChassisSpeed chassis_target = {0};
 
 // 上次斜坡处理后的目标，下一次更新从这里继续。
 static ChassisSpeed chassis_ramp = {0};
+static float angular_accel_override, angular_decel_override;
+static float linear_accel_override, linear_decel_override;
+// 横移归零专用减速度；0表示使用底盘配置中的默认值。
+static float lateral_decel_override = 0.0f;
+
+void Chassis_Control_SetLinearRamp(float accel, float decel)
+{
+    linear_accel_override = isfinite(accel) && accel > 0.0f ? accel : 0.0f;
+    linear_decel_override = isfinite(decel) && decel > 0.0f ? decel : 0.0f;
+}
+void Chassis_Control_SetAngularRamp(float accel, float decel)
+{
+    angular_accel_override = isfinite(accel) && accel > 0.0f ? accel : 0.0f;
+    angular_decel_override = isfinite(decel) && decel > 0.0f ? decel : 0.0f;
+}
+void Chassis_Control_SetLateralDecel(float decel)
+{
+    if (isfinite(decel) && decel > 0.0f)
+    {
+        lateral_decel_override = decel;
+    }
+    else
+    {
+        lateral_decel_override = 0.0f;
+    }
+}
+
 // 保存解算并限速后的四轮目标，供后续四轮速度PI使用。
 static WheelSpeed wheel_target = {0};
 
@@ -20,10 +47,21 @@ static uint8_t wheel_feedback_valid = 0;
 
 // 四轮PI全部配置成功后才置1；后续控制计算须先检查此标志。
 static uint8_t chassis_pi_ready = 0;
+static ChassisYaw encoder_yaw;
+static float odo_forward_m = 0.0f;  // 本段累计前进距离；仅正向 vx 分量计入。
+ChassisYaw Chassis_Control_GetYaw(void) { return encoder_yaw; }
+
+void Chassis_Control_ResetOdometry(void) { odo_forward_m = 0.0f; }
+float Chassis_Control_GetOdometry(void) { return odo_forward_m; }
 
 void Chassis_Control_Init(void)
 {
     uint8_t wheel_index;
+    encoder_yaw = (ChassisYaw){0};
+    odo_forward_m = 0.0f;
+    Chassis_Control_SetAngularRamp(0.0f, 0.0f);
+    Chassis_Control_SetLinearRamp(0.0f, 0.0f);
+    Chassis_Control_SetLateralDecel(0.0f);
 
     chassis_target.vx = 0.0f;
     chassis_target.vy = 0.0f;
@@ -62,6 +100,11 @@ void Chassis_Control_SetTarget(ChassisSpeed target)
     chassis_target = target;
 }
 
+ChassisSpeed Chassis_Control_GetTarget(void)
+{
+    return chassis_target;
+}
+
 uint8_t Chassis_Control_IsStopped(float max_wheel_speed)
 {
     return !(fabsf(wheel_feedback.front_left) > max_wheel_speed ||
@@ -86,24 +129,35 @@ uint8_t App_Chassis_Update_Ramp(const ChassisRampConfig *config,
         return 0;
     }
 
+    const float linear_accel = linear_accel_override > 0 ? linear_accel_override : config->linear_accel;
+    const float linear_decel = linear_decel_override > 0 ? linear_decel_override : config->linear_decel;
     chassis_ramp.vx = Ramp_Update(chassis_ramp.vx,
                                  chassis_target.vx,
-                                 config->linear_accel,
-                                 config->linear_decel,
+                                 linear_accel,
+                                 linear_decel,
                                  dt_s);
+
+    // 内侧重新见线后，横移目标为0，用专用减速度缩短横移收尾。
+    float lateral_decel = linear_decel;
+    if (lateral_decel_override > 0.0f && chassis_target.vy == 0.0f)
+    {
+        lateral_decel = lateral_decel_override;
+    }
 
     chassis_ramp.vy = Ramp_Update(chassis_ramp.vy,
                                  chassis_target.vy,
-                                 config->linear_accel,
-                                 config->linear_decel,
+                                 linear_accel,
+                                 lateral_decel,
                                  dt_s);
 
     chassis_ramp.wz = Ramp_Update(chassis_ramp.wz,
                                  chassis_target.wz,
-                                 config->angular_accel,
-                                 config->angular_decel,
+                                 angular_accel_override > 0.0f ? angular_accel_override : config->angular_accel,
+                                 angular_decel_override > 0.0f ? angular_decel_override : config->angular_decel,
                                  dt_s);
 
+    // 按斜坡后的wz重算，覆盖目标中的同一份补偿，不叠加第二次。
+    // 目标wz归零而斜坡仍未归零时也保持比例，避免横移拖尾。
     return 1;
 }
 uint8_t App_Chassis_Update_Wheel(const MecanumConfig *config,
@@ -318,6 +372,7 @@ ChassisControlResult Chassis_Control_Update(const ChassisConfig *config,
     MotorSampleResult feedback_result;
     uint8_t wheel_index;
 
+    encoder_yaw.valid = 0U;
     if (config == NULL)
     {
         // 无法按配置更新测速，取消旧计数起点，避免下次跨周期误算。
@@ -332,6 +387,28 @@ ChassisControlResult Chassis_Control_Update(const ChassisConfig *config,
         config->count_range,
         config->counts_per_rev,
         dt_s);
+
+    // 四轮有效反馈只积分一次，不使用目标轮速，不重复修正方向。
+    const float lever = config->mecanum.half_length + config->mecanum.half_width;
+    const float radius = config->mecanum.wheel_radius;
+    if (feedback_result == MOTOR_SAMPLE_VALID && isfinite(lever) && lever > 0.0f &&
+        isfinite(radius) && radius > 0.0f && isfinite(dt_s) && dt_s > 0.0f)
+    {
+        const float delta = radius * (-wheel_feedback.front_left + wheel_feedback.front_right -
+                            wheel_feedback.rear_left + wheel_feedback.rear_right) * dt_s / (4.0f * lever);
+        if (isfinite(delta))
+        {
+            encoder_yaw.radians += delta;
+            encoder_yaw.sequence++;
+            encoder_yaw.valid = 1U;
+        }
+        // 车体系 vx 正运动学：vx = r/4 * (fl + fr + rl + rr)。
+        // 只累计正向分量；原地旋转时四轮正负抵消，贡献趋近零。
+        const float vx_fb = radius *
+            (wheel_feedback.front_left + wheel_feedback.front_right +
+             wheel_feedback.rear_left  + wheel_feedback.rear_right) * 0.25f;
+        if (vx_fb > 0.0f) odo_forward_m += vx_fb * dt_s;
+    }
 
     if (output == NULL ||
         enabled == 0 ||
@@ -376,4 +453,9 @@ ChassisControlResult Chassis_Control_Update(const ChassisConfig *config,
     }
 
     return CHASSIS_CONTROL_OK;
+}
+
+ChassisTelemetry Chassis_Control_GetTelemetry(void)
+{
+    return (ChassisTelemetry){chassis_target, chassis_ramp, wheel_target, wheel_feedback};
 }

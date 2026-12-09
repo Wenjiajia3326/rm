@@ -24,6 +24,29 @@ typedef struct
     uint8_t left_black;    // 最左探头是否为黑色，1是、0否。
     uint8_t right_black;   // 最右探头是否为黑色，1是、0否。
 } LinePattern;
+
+// 普通循迹控制器的历史量，和路线阶段无关。
+typedef struct
+{
+    float filtered_offset_mm;// 经过低通滤波的线路偏移，单位mm，左正右负。
+    float last_error_mm;// 上次计算的偏移误差，单位mm，左正右负。
+    float filtered_derivative;// 经过低通滤波的偏移变化率，单位mm/s，左正右负。
+    uint8_t valid;
+} LineFollowState;
+
+typedef struct
+{
+    float kp;
+    float kd;
+    float offset_filter_tau_s;
+    float derivative_filter_tau_s;
+    float derivative_limit;
+    float max_turn_rps;
+} LineFollowConfig;
+
+void Line_Follow_Reset(LineFollowState *state);
+float Line_Follow_CalculateTurn(LineFollowState *state, float offset_mm,
+                                float dt_s, const LineFollowConfig *config);
 /// @brief 分析本次五路灰度的黑色数量、分组和外侧读数。
 /// @param input 本次五路采样，各黑白值只允许0或1，sample_valid必须为1。
 /// @param pattern 保存分析结果。
@@ -51,6 +74,8 @@ uint8_t Line_Has_Middle(const LineInput *input);
 /// @note 外侧两路不参与偏差平均，保留给特征及恢复逻辑使用。
 ///       结果是粗略估计，返回1不代表已排除路口、宽黑区域等特殊图案。
 uint8_t Line_Calc_Offset(const LineInput *input, float *offset);
+// 五路实际横向位置加权；前突未建模，结果是偏差估计，非路口方向。
+uint8_t Line_Calc_Five_Offset(const LineInput *input, float *offset);
 /// @brief 根据线路偏移计算转向角速度。
 /// @param offset_mm 线路偏移估计，单位mm，左正右负。
 /// @param kp 比例系数，必须非负，单位(rad/s)/mm。

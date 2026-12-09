@@ -1,200 +1,379 @@
 // 循迹任务：保存路线进度，组织断线跨越，复用已有基础循迹。
 #include "app_line_task.h"
+#include "app_line_ring.h"
 #include "app_config.h"
+#include "app_lap_trial.h"
+#include "app_chassis_control.h"
+#include "app_chassis.h"
+#include "app_remote_line.h"
+#include "app_vision.h"
+#include <math.h>
 
-typedef enum
-{
-    LINE_TASK_FOLLOW = 0,  // 正常跟线与路线动作。
-    LINE_TASK_CROSS_GAP,   // 计划断线窗口内跨越。
-    LINE_TASK_FIND_LINE,   // 暂停跨越，连续确认候选线。
-    LINE_TASK_MERGED,      // 已到汇合处，继续跟线等待交接。
-    LINE_TASK_END,         // 到达第二段停车点，等待底盘确认停稳。
-    LINE_TASK_ERROR        // 本次任务失败，需重新启动后才能继续。
-} LineTaskState;
-static LineTaskState line_task_state;  // 当前循迹任务所处阶段，跨周期保留。
-static uint8_t line_segment;  // 循迹段编号：一为第一段，二为第二段。
-static uint8_t line_route;  // 电控b选择的路线编号，取值一至三。
-static uint8_t line_step;  // 当前路线动作序号；零表示入口选路，完成一个特征动作后递增。
-static uint8_t line_gap_used;  // 当前断线窗口是否已经跨越成功；防止同一窗口重复触发。
-static float line_gap_time;  // 本次跨越断线及重新见线确认的累计时间，单位秒。
-static uint8_t line_gap_found;  // 连续检测到候选新线的周期数；中途未检测到就清零。
-static float line_handoff_time;  // 到达汇合点后等待下一阶段接管的累计时间，单位秒。
-// 三条路线的入口动作依次为左转、直行、右转；只读表不会随任务进度改变。
-static const LineAction line_entry[3] =
-{
-    LINE_ACTION_LEFT, LINE_ACTION_STRAIGHT, LINE_ACTION_RIGHT
-};
+volatile LineMergeTrialStatus line_merge_trial; // 路线阶段和汇合试跑状态，供调试器读取。
+volatile LineHandoffDiagnostic line_handoff_diag; // 汇合到圆环交接处的实时诊断快照。
+volatile LineMergeTrialEntry line_merge_trial_log[LINE_MERGE_TRIAL_LOG_SIZE]; // 汇合阶段环形日志。
+volatile uint8_t line_merge_trial_freeze; // 置1后冻结普通试跑日志写入。
+static uint8_t trial_active, second_origin_valid; // 流程是否运行、第二段里程起点是否有效。
+static float trial_previous_odo, trial_pass_start, trial_turn_start, second_start_odo; // 里程分段累计基准。
+static uint32_t trial_sequence, trial_capture_remaining; // 最近采样序号和剩余日志捕获周期。
+static void TrialBefore(uint8_t active);
+static void TrialAfter(uint8_t permitted);
 
-void App_Line_Task_Reset(void)
+// 视觉选线尚未接入；当前沿用可烧录路线作为占位选择结果。
+static uint8_t App_Line_Task_SelectRoute(void)
 {
-    line_task_state = LINE_TASK_FOLLOW;
-    line_segment = 0U;
-    line_route = 0U;
-    line_step = 0U;
-    line_gap_used = 0U;
-    line_gap_time = 0.0f;
-    line_gap_found = 0U;
-    line_handoff_time = 0.0f;
-    App_Line_Reset();
-}
-void App_Line_Task_Start(uint8_t segment, uint8_t route)
-{
-    App_Line_Task_Reset();
-    line_segment = segment;
-    line_route = route;
+    return CHASSIS_MERGE_TRIAL_ROUTE;
 }
 
-// 根据路线和动作序号选择本次动作；通过指针写出动作，返回动作是否已配置。
-static TrackCheck App_Line_Task_GetAction(LineAction *action)
+uint8_t App_Line_Task_Run(uint8_t active, uint8_t permitted, float dt_s)
 {
-    if (line_step == 0U)
-    {
-        *action = line_entry[line_route - 1U];
-        return TRACK_YES;
+#if CHASSIS_MERGE_TRIAL_ENABLE
+    TrialBefore(active);
+#endif
+    uint8_t line_active = active;
+    if (active && (line_merge_trial.stage == LINE_FLOW_STAGE_WAIT_LIGHT ||
+                   line_merge_trial.stage == LINE_FLOW_STAGE_DONE))
+        line_active = 0U;
+    uint8_t result = App_Remote_Line_Update(line_active, permitted, dt_s);
+    if (active && (line_merge_trial.stage == LINE_FLOW_STAGE_WAIT_LIGHT ||
+                   line_merge_trial.stage == LINE_FLOW_STAGE_DONE)) {
+        const ChassisSpeed stopped = {0};
+        if (permitted && !App_Chassis_SetTarget(&stopped)) result = 0U;
     }
-    if (line_route == 1U || line_route == 3U)
-    {
-        *action = LINE_ACTION_FOLLOW;
-        return TRACK_YES;
-    }
-    return App_Track_GetAction(TRACK_LINE1_ACTION, line_route,
-                               line_step, action);
+#if CHASSIS_MERGE_TRIAL_ENABLE
+    TrialAfter(result);
+#endif
+    return result;
 }
 
-// 处理一次计划断线的跨越与重新见线确认；写出速度请求，连续确认成功后恢复普通循迹。
-// 后续实车可评估编码器里程方案：开始跨越时记录里程起点，以累计距离限制跨越范围。
-// 里程受打滑影响，是否采用及距离阈值待实测；当前尚未实现里程判断，仍按配置速度直行。
-// 跨越成功以探头连续确认新线为依据，不以走够距离或时间作为成功依据；时间保留作超时保护。
-static TaskResult App_Line_Task_Gap(const TrackInput *track,
-                                    ChassisSpeed *target, float dt_s)
+// 在本拍循迹控制前更新路线阶段和各阶段的参数开关。
+static void TrialBefore(uint8_t active)
 {
-    // 跨越断线和确认重新见线共用总计时；反复见线、丢线不能重新获得完整超时时间。
-    if (track->line_found == TRACK_UNSET ||
-        CHASSIS_GAP_TIMEOUT_S <= 0.0f || CHASSIS_GAP_SPEED_MPS <= 0.0f)
-    {
-        return TASK_UNSET;
+    App_Remote_Line_SetWideCrossing(0U);
+    if (!active) {
+        App_Remote_Line_SetSecondSegment(0U,0.0f);
+        App_Lap_Trial_Reset();
+        App_Remote_Line_SetJunction(0,0);
+        App_Remote_Line_SetCurveMerge(0U);
+        App_Remote_Line_SetMergePass(0U);
+        App_Remote_Line_SetMergeDirection(0);
+        trial_active = 0U;
+        App_Remote_Line_SetSpeedLimit(0.0f);
+        return; // 保留上次记录供停止后读取。
     }
-    line_gap_time += dt_s;
-    if (line_gap_time >= CHASSIS_GAP_TIMEOUT_S)
-    {
-        line_task_state = LINE_TASK_ERROR;
-        return TASK_FAILED;
+    const float odo = Chassis_Control_GetOdometry();
+    if (!trial_active) {
+        trial_active = 1U;
+        second_origin_valid=0U;
+        line_merge_trial = (LineMergeTrialStatus){0};
+        line_handoff_diag = (LineHandoffDiagnostic){0};
+        line_merge_trial.route = App_Line_Task_SelectRoute();
+        line_merge_trial.candidate_m = -1.0f;
+        line_merge_trial_freeze = 0U;
+        trial_capture_remaining = 0U;
+        trial_previous_odo = odo;
+        trial_sequence = App_Remote_Line_GetSample().sequence;
     }
-    if (track->line_found == TRACK_YES)
-    {
-        line_task_state = LINE_TASK_FIND_LINE;
-        if (line_gap_found < CHASSIS_LINE_CONFIRM_COUNT)
-        {
-            line_gap_found++;
-        }
-        if (line_gap_found < CHASSIS_LINE_CONFIRM_COUNT)
-        {
-            return TASK_WAIT;
-        }
-        line_task_state = LINE_TASK_FOLLOW;
-        line_gap_used = 1U;
-        App_Line_Reset();
-        return App_Task_FromLine(App_Line_Update(target, dt_s,
-                                                  LINE_ACTION_FOLLOW));
+    // 上一拍控制产生的实际前进增量，按上一拍循迹状态归类；不清底盘公共计数。
+    const float delta = odo - trial_previous_odo;
+    trial_previous_odo = odo;
+    if (isfinite(delta) && delta > 0.0f) {
+        const RemoteLineSample previous = App_Remote_Line_GetSample();
+        line_merge_trial.total_m += delta;
+        if (previous.valid && !previous.searching) line_merge_trial.follow_m += delta;
+        else line_merge_trial.search_m += delta;
     }
-    line_gap_found = 0U;
-    line_task_state = LINE_TASK_CROSS_GAP;
-    // 尚未重新见线时，以配置速度直行跨越，并受上面的总超时限制；不推测转向角速度。
-    target->vx = CHASSIS_GAP_SPEED_MPS;
-    return TASK_MOVE;
-}
-
-TaskResult App_Line_Task_Update(const TrackInput *track,
-                                ChassisSpeed *target, float dt_s)
-{
-    LineAction action;
-    LineResult result;
-    *target = (ChassisSpeed){0};
-    switch (line_task_state)
-    {
-        case LINE_TASK_ERROR:
-            return TASK_FAILED;
-        case LINE_TASK_END:
-            return TASK_FINISHED;
-        case LINE_TASK_MERGED:
-            if (CHASSIS_HANDOFF_TIMEOUT_S <= 0.0f)
-            {
-                return TASK_UNSET;
+    // 出口首次接中线即记录原点，不等待某次全白转角才开始计程。
+    line_merge_trial.second_m = second_origin_valid ?
+        fmaxf(0.0f, odo - second_start_odo) : 0.0f;
+    App_Remote_Line_SetSecondSegment(line_merge_trial.stage == LINE_FLOW_STAGE_SECOND,
+                                    line_merge_trial.second_m);
+    if (line_merge_trial.stage == LINE_FLOW_STAGE_FAILED) {
+        App_Remote_Line_SetCurveMerge(0U);
+        App_Remote_Line_SetJunction(0,0);
+        App_Remote_Line_SetMergePass(2U);
+        return;
+    }
+    if (CHASSIS_LAP_TRIAL_ENABLE && line_merge_trial.stage == LINE_FLOW_STAGE_RING) {
+        const ChassisYaw yaw=Chassis_Control_GetYaw();
+        if(lap_trial.stage==LAP_TRIAL_IDLE) {
+            // 根据路线设置圆环入口参考侧
+            int8_t entry_reference = 0;
+            switch (line_merge_trial.route) {
+            case 3U:
+                entry_reference = -line_merge_trial.handoff_side; // 曲线：入圈侧=噪音侧
+                break;
+            case 1U:
+                entry_reference = line_merge_trial.handoff_side;  // 折线：入圈侧=汇合侧
+                break;
+            default:
+                break; // 直角自然进圈，入口侧由探头观察
             }
-            line_handoff_time += dt_s;
-            if (line_handoff_time >= CHASSIS_HANDOFF_TIMEOUT_S)
-            {
-                line_task_state = LINE_TASK_ERROR;
-                return TASK_FAILED;
+            // 直角entry_reference=0，自然进环
+            if(line_merge_trial.route==2U || line_merge_trial.handoff_side)
+                App_Lap_Trial_Start(odo,yaw.radians,entry_reference);
+        }
+
+        // 圆环完成后标记第二段开始
+        if (lap_trial.stage == LAP_TRIAL_HANDOFF) {
+            line_merge_trial.stage = LINE_FLOW_STAGE_WAIT_LIGHT;
+            second_origin_valid = 0U;
+            line_merge_trial.second_m = 0.0f;
+            App_Lap_Trial_Reset();
+            App_Remote_Line_SetJunction(0,0);
+            App_Remote_Line_SetSpeedLimit(0.0f);
+            App_Remote_Line_SetWideCrossing(0U);
+            App_Remote_Line_SetCurveMerge(0U);
+            App_Remote_Line_SetMergeDirection(0);
+            App_Remote_Line_SetMergePass(0U);
+            App_Remote_Line_SetSecondSegment(0U, 0.0f);
+            return;
+        }
+
+        // 圆环进行中：设置选组策略
+        App_Remote_Line_SetCurveMerge(0U);
+        App_Remote_Line_SetMergeDirection(0);
+        App_Remote_Line_SetMergePass(!CHASSIS_LAP_OBSERVE_ONLY &&
+            lap_trial.stage==LAP_TRIAL_FAILED && lap_trial.turn_side!=0 ? 2U : 0U);
+        App_Lap_Trial_OpenExit(odo,App_Remote_Line_GetSample().searching);
+
+        const uint8_t stage=lap_trial.stage;
+        int8_t side=0; uint8_t mode=0;
+        if(!CHASSIS_LAP_OBSERVE_ONLY) {
+            switch (stage) {
+            case LAP_TRIAL_APPROACH:
+                if (!lap_trial.reference_side || !App_Lap_Trial_InEntryWindow(odo)) break;
+                side=lap_trial.reference_side; mode=APP_LINE_RING_MODE_ENTRY;
+                break;
+            case LAP_TRIAL_FOLLOW:
+                side=lap_trial.turn_side; mode=APP_LINE_RING_MODE_FOLLOW;
+                break;
+            case LAP_TRIAL_EXIT_ARMED:
+            case LAP_TRIAL_EXIT:
+                side=-lap_trial.turn_side; mode=APP_LINE_RING_MODE_EXIT;
+                break;
+            default:
+                break;
             }
-            result = App_Line_Update(target, dt_s, LINE_ACTION_FOLLOW);
-            return result == LINE_FAILED ? TASK_FAILED : TASK_BOUNDARY;
-        case LINE_TASK_CROSS_GAP:
-        case LINE_TASK_FIND_LINE:
-            return App_Line_Task_Gap(track, target, dt_s);
-        default:
-            break;
+        }
+        App_Remote_Line_SetWideCrossing(!CHASSIS_LAP_OBSERVE_ONLY && line_merge_trial.route==3U &&
+            (stage==LAP_TRIAL_APPROACH || stage==LAP_TRIAL_FOLLOW));
+        App_Remote_Line_SetJunction(side,mode);
+        const uint8_t slow=stage==LAP_TRIAL_EXIT_ARMED || stage==LAP_TRIAL_EXIT;
+        App_Remote_Line_SetSpeedLimit(!CHASSIS_LAP_OBSERVE_ONLY && slow ? CHASSIS_LAP_TRIAL_SPEED_MPS : 0.0f);
+        return;
+    }
+    if (line_merge_trial.stage == LINE_FLOW_STAGE_WAIT_LIGHT) {
+        App_Remote_Line_SetJunction(0, 0);
+        App_Remote_Line_SetCurveMerge(0U);
+        App_Remote_Line_SetMergeDirection(0);
+        App_Remote_Line_SetMergePass(0U);
+        App_Remote_Line_SetSpeedLimit(0.0f);
+        App_Remote_Line_SetSecondSegment(0U, 0.0f);
+        if (App_Vision_IsOk() == 0U || App_Vision_GetLight() != VISION_LIGHT_GREEN)
+            return;
+
+        line_merge_trial.stage = LINE_FLOW_STAGE_SECOND;
+        second_start_odo = odo;
+        second_origin_valid = 1U;
+        line_merge_trial.second_m = 0.0f;
+        App_Remote_Line_SetSecondSegment(1U, 0.0f);
+    }
+    App_Remote_Line_SetJunction(0,0);
+    static const float length[3] = {
+        CHASSIS_MERGE_ROUTE1_M, CHASSIS_MERGE_ROUTE2_M, CHASSIS_MERGE_ROUTE3_M
+    };
+    const uint8_t route = line_merge_trial.route;
+    if (route < 1U || route > 3U) {
+        App_Remote_Line_SetCurveMerge(0U);
+        App_Remote_Line_SetMergePass(0U);
+        App_Remote_Line_SetMergeDirection(0);
+        App_Remote_Line_SetSpeedLimit(0.0f);
+        return;
+    }
+    // 绿灯放行后进入第二段；保持普通循迹并开放里程窗口内的断线跨越。
+    if (line_merge_trial.stage == LINE_FLOW_STAGE_SECOND ||
+        line_merge_trial.stage == LINE_FLOW_STAGE_DONE) {
+        App_Remote_Line_SetCurveMerge(0U);
+        App_Remote_Line_SetMergeDirection(0);
+        App_Remote_Line_SetMergePass(0U);
+        App_Remote_Line_SetSpeedLimit(0.0f);
+        return;
     }
 
-    if (line_segment == 1U)
-    {
-        // 入口选路已确定，可先执行；入口动作完成后，继续行驶前必须有汇合点判断。
-        if (line_step > 0U && track->merge == TRACK_UNSET)
-        {
-            return TASK_UNSET;
-        }
-        if (line_step > 0U && track->merge == TRACK_YES)
-        {
-            if (CHASSIS_HANDOFF_TIMEOUT_S <= 0.0f)
-            {
-                return TASK_UNSET;
-            }
-            line_task_state = LINE_TASK_MERGED;
-            App_Line_Reset();
-            result = App_Line_Update(target, dt_s, LINE_ACTION_FOLLOW);
-            return result == LINE_FAILED ? TASK_FAILED : TASK_BOUNDARY;
-        }
-        if (App_Line_Task_GetAction(&action) != TRACK_YES)
-        {
-            return TASK_UNSET;
-        }
-        result = App_Line_Update(target, dt_s, action);
-        if (result == LINE_FEATURE_DONE && action != LINE_ACTION_FOLLOW &&
-            action != LINE_ACTION_WAIT)
-        {
-            line_step++;
-        }
-        return App_Task_FromLine(result);
+    const float progress = line_merge_trial.follow_m + CHASSIS_MERGE_TRIAL_START_M;
+    if(route==2U) {
+        // 直角普通循迹直接通过汇合口，到圆环入口观察范围再启动圆环。
+        if(progress>=length[1]-CHASSIS_MERGE_PREPARE_AHEAD_M)
+            line_merge_trial.stage=4U;
+        App_Remote_Line_SetCurveMerge(0U);
+        App_Remote_Line_SetMergeDirection(0);
+        App_Remote_Line_SetMergePass(0U);
+        App_Remote_Line_SetSpeedLimit(0.0f);
+        return;
     }
+    switch (line_merge_trial.stage) {
+    case LINE_FLOW_STAGE_FIRST:
+        if (progress >= length[route-1U] - CHASSIS_MERGE_PREPARE_AHEAD_M -
+            CHASSIS_MERGE_EARLY_M + (route==3U ? CHASSIS_CURVE_MERGE_DELAY_M : 0.0f))
+            line_merge_trial.stage = LINE_FLOW_STAGE_MERGE_OBSERVE;
+        break;
+    case LINE_FLOW_STAGE_MERGE_OBSERVE:
+        if (progress > length[route-1U] + CHASSIS_MERGE_WINDOW_AFTER_M) {
+            line_merge_trial.stage = LINE_FLOW_STAGE_FAILED;
+            line_merge_trial.stop_reason = 1U;
+        }
+        break;
+    case LINE_FLOW_STAGE_MERGE_PASS:
+        line_merge_trial.pass_m = line_merge_trial.total_m - trial_pass_start;
+        break;
+    default:
+        break;
+    }
+    // 窗口只限制事件发现；确认后直到完成或失败才退出。
+    const uint8_t in_window = line_merge_trial.stage == 1U || line_merge_trial.stage == 2U;
+    // 路线3曲线用LOCK_ENTRY，路线1折线用NOISE_FIRST
+    App_Remote_Line_SetCurveMerge(!in_window ? CURVE_MERGE_OFF :
+        (route==3U ? CURVE_MERGE_LOCK_ENTRY : CURVE_MERGE_NOISE_FIRST));
+    // 汇合方向设置：红方曲线(route3)偏右、折线(route1)偏左
+    const int8_t merge_dir = (route==3U ? CHASSIS_MERGE_ROUTE3_DIRECTION : CHASSIS_MERGE_ROUTE1_DIRECTION) *
+        (CHASSIS_TRIAL_BLUE_SIDE ? -1 : 1);
+    App_Remote_Line_SetMergeDirection(in_window ? merge_dir : 0);
+    // 汇合窗口：stage=1准备阶段和stage=2通过阶段都启用汇合观察
+    switch (line_merge_trial.stage) {
+    case LINE_FLOW_STAGE_MERGE_PASS:
+        App_Remote_Line_SetMergePass(1U);
+        break;
+    case LINE_FLOW_STAGE_FAILED:
+        App_Remote_Line_SetMergePass(2U);
+        break;
+    default:
+        App_Remote_Line_SetMergePass(0U);
+        break;
+    }
+    // 曲线和折线汇合阶段使用同样低速
+    const float merge_speed = route==3U ? CHASSIS_CURVE_MERGE_SPEED_MPS : CHASSIS_MERGE_TRIAL_SPEED_MPS;
+    App_Remote_Line_SetSpeedLimit(line_merge_trial.stage ? merge_speed : 0.0f);
+}
 
-    // 计划断线窗口和终点判断尚未配置时等待；普通丢线不能直接算作计划断线。
-    if (track->line2_end == TRACK_UNSET || track->gap_window == TRACK_UNSET)
-    {
-        return TASK_UNSET;
+// 更新汇合/圆环交接诊断快照，供调试器读取停车现场。
+static void Record_Handoff(const RemoteLineSample *sample, uint8_t permitted)
+{
+    line_handoff_diag=(LineHandoffDiagnostic){
+        line_merge_trial.stage, line_merge_trial.stop_reason, lap_trial.stage, lap_trial.stop_reason,
+        permitted, sample->valid, sample->pattern, sample->searching, CHASSIS_LAP_OBSERVE_ONLY,
+        sample->stop_reason,
+        sample->target.vx, sample->target.wz, lap_trial.approach_m,
+        line_merge_trial.pass_m, line_merge_trial.pass_s
+    };
+}
+// 根据本拍循迹结果推进汇合、圆环和第二段状态，并记录诊断。
+static void TrialAfter(uint8_t permitted)
+{
+    if (!trial_active) return;
+    const RemoteLineSample sample = App_Remote_Line_GetSample();
+    // 上电模式切换先等待底盘停稳；尚未启动采样不算循迹失败。
+    if(!permitted && line_merge_trial.stage==0U && line_merge_trial.ticks==0U &&
+       sample.stop_reason==0U && App_Chassis_GetStatus()==CHASSIS_STATUS_STOPPING) {
+        Record_Handoff(&sample,permitted);
+        return;
     }
-    if (track->line2_end == TRACK_YES)
-    {
-        line_task_state = LINE_TASK_END;
-        return TASK_FINISHED;
+    if (!permitted && line_merge_trial.stage != LINE_FLOW_STAGE_DONE) {
+        line_merge_trial.stage = LINE_FLOW_STAGE_FAILED;
+        line_merge_trial.stop_reason=sample.stop_reason;
     }
-    if (track->gap_window == TRACK_NO)
-    {
-        line_gap_used = 0U;  // 离开上一个断线窗口后，才允许触发下一个断线跨越。
+    if (sample.sequence == trial_sequence) {
+        if (!permitted) line_merge_trial_freeze = 1U;
+        Record_Handoff(&sample,permitted);
+        return;
     }
-    if (track->gap_window == TRACK_YES && line_gap_used == 0U)
-    {
-        if (track->gap_start == TRACK_UNSET)
-        {
-            return TASK_UNSET;
+    // 曲线汇合退出时循迹模块会关闭观察策略；保留已锁定噪音侧供圆环入口判断使用。
+    if(sample.curve_noise_side) line_merge_trial.curve_noise_side=sample.curve_noise_side;
+    if(sample.curve_noise_count>line_merge_trial.curve_noise_count)
+        line_merge_trial.curve_noise_count=sample.curve_noise_count;
+    line_merge_trial.curve_reference_valid=sample.curve_reference_valid;
+    line_merge_trial.curve_waiting=sample.curve_waiting;
+    line_merge_trial.curve_wait_s=sample.curve_wait_s;
+
+
+
+      line_merge_trial.curve_entry_side = sample.curve_entry_side;
+    line_merge_trial.curve_exit_side = sample.curve_exit_side;
+    trial_sequence = sample.sequence;
+    line_merge_trial.ticks++;
+    if(CHASSIS_LAP_TRIAL_ENABLE && lap_trial.stage!=LAP_TRIAL_IDLE) {
+        const ChassisYaw yaw=Chassis_Control_GetYaw();
+        App_Lap_Trial_Update(sample.pattern,sample.valid,sample.searching,permitted,
+                             sample.dt_s,Chassis_Control_GetOdometry(),yaw.radians,yaw.valid);
+        App_Lap_Trial_Record(sample.pattern);
+    }
+    if (line_merge_trial.stage == LINE_FLOW_STAGE_MERGE_OBSERVE && permitted &&
+        sample.valid && sample.curve_noise_side) {
+        line_merge_trial.stage = LINE_FLOW_STAGE_MERGE_PASS;
+        line_merge_trial.candidate_m=line_merge_trial.follow_m;
+        trial_pass_start=line_merge_trial.total_m;
+        trial_capture_remaining=0U;
+    }
+    // 曲线和折线均有：merge_side = Opposite(noise_side)
+    // 曲线：ring_entry_side = Opposite(merge_side) = noise_side
+    // 折线：ring_entry_side = merge_side
+    if ((line_merge_trial.stage == LINE_FLOW_STAGE_MERGE_OBSERVE ||
+         line_merge_trial.stage == LINE_FLOW_STAGE_MERGE_PASS) && !permitted) {
+        line_merge_trial.stage = LINE_FLOW_STAGE_FAILED;
+        line_merge_trial.stop_reason = sample.merge_stop_reason == 3U ? 7U :
+            (sample.merge_stop_reason == 2U ? 4U :
+            (sample.merge_stop_reason == 1U ? 5U : 6U));
+    }
+    if (line_merge_trial.stage == LINE_FLOW_STAGE_MERGE_PASS) {
+        if (isfinite(sample.dt_s) && sample.dt_s > 0.0f) line_merge_trial.pass_s += sample.dt_s;
+        if (sample.valid && sample.merge_crossing && sample.pattern == 31U)
+            line_merge_trial.seen_black = 1U;
+        if(sample.curve_exit_side && !line_merge_trial.handoff_side) {
+            line_merge_trial.handoff_side=sample.curve_exit_side;
+            trial_turn_start=Chassis_Control_GetOdometry();
         }
-        if (track->gap_start == TRACK_YES)
-        {
-            line_task_state = LINE_TASK_CROSS_GAP;
-            line_gap_time = 0.0f;
-            line_gap_found = 0U;
-            App_Line_Reset();
-            return App_Line_Task_Gap(track, target, dt_s);
+        line_merge_trial.turn_m=fmaxf(0.0f,Chassis_Control_GetOdometry()-trial_turn_start);
+        const uint8_t centered=sample.pattern==4U || sample.pattern==6U || sample.pattern==12U;
+        if(permitted && sample.valid && sample.curve_exit_side && centered &&
+           line_merge_trial.turn_m>=CHASSIS_MERGE_PASS_MIN_M) {
+            line_merge_trial.stage = LINE_FLOW_STAGE_RING;
+            trial_capture_remaining=50U;
+        }
+
+    }
+    if (line_merge_trial.stage == LINE_FLOW_STAGE_SECOND) {
+        if (!permitted) {
+            line_merge_trial.stage = LINE_FLOW_STAGE_FAILED;
+            line_merge_trial.stop_reason=sample.stop_reason;
+        } else if (sample.segment_done) {
+            line_merge_trial.stage = LINE_FLOW_STAGE_DONE;
         }
     }
-    return App_Task_FromLine(App_Line_Update(target, dt_s, LINE_ACTION_FOLLOW));
+    if (!line_merge_trial_freeze) {
+        const uint16_t head = line_merge_trial.head;
+        line_merge_trial_log[head] = (LineMergeTrialEntry){
+            line_merge_trial.ticks, line_merge_trial.follow_m, line_merge_trial.search_m,
+            sample.target.vx, sample.target.wz, sample.pattern,
+            line_merge_trial.stage, sample.valid, sample.searching,
+            sample.merge_direction, sample.merge_valid, sample.merge_accepted,
+            sample.merge_offset, sample.merge_age,
+            sample.merge_recovery, sample.merge_recovery_s,
+            line_merge_trial.stop_reason, line_merge_trial.seen_black,
+            sample.merge_candidate, sample.merge_candidate_offset, sample.merge_trusted_wz
+        };
+        line_merge_trial.head = (uint16_t)((head + 1U) % LINE_MERGE_TRIAL_LOG_SIZE);
+        if (line_merge_trial.count < LINE_MERGE_TRIAL_LOG_SIZE) line_merge_trial.count++;
+        if (trial_capture_remaining && --trial_capture_remaining == 0U)
+            line_merge_trial_freeze = 1U;
+    }
+    if (!permitted) line_merge_trial_freeze = 1U;
+    Record_Handoff(&sample,permitted);
+}
+
+void App_Line_Task_Init(void)
+{
+    trial_active = 0U;
+    second_origin_valid = 0U;
+    App_Remote_Line_Update(0U, 0U, 0.01f);
+    TrialBefore(0U);
 }

@@ -7,8 +7,8 @@
 #include "app_robot.h"
 #include "app_config.h"
 #include "app_arm.h"
-#include "app_auto.h"
 #include "app_chassis.h"    /* 安全态出口：停车 */
+#include "app_line_task.h"
 #include "bsp_log.h"
 
 /** 当前模式（APP_MODE_*_V） */
@@ -47,8 +47,8 @@ static void App_Robot_EnterMode(uint8_t mode)
             break;
 
         case APP_MODE_COMP_AUTO_V:
-            /* 进入自动：状态机复位，载荷置携块 */
-            App_Auto_Init();
+            // 自动路线选择和循迹阶段由统一任务链管理。
+            App_Line_Task_Init();
             break;
 
         case APP_MODE_COMP_MANUAL_V:
@@ -83,7 +83,7 @@ static void App_Robot_ExitMode(uint8_t mode)
 {
     if (mode == APP_MODE_COMP_AUTO_V)
     {
-        App_Auto_Stop();
+        App_Line_Task_Init();
     }
 
     App_Robot_RequestSafeState();
@@ -101,7 +101,6 @@ void App_Robot_Update(void)
     switch (s_mode)
     {
         case APP_MODE_COMP_AUTO_V:
-            App_Auto_Update();
             break;
 
         case APP_MODE_COMP_MANUAL_V:
@@ -135,6 +134,10 @@ void App_Robot_ApplyMode(uint8_t mode)
 
 void App_Robot_OnLinkLost(void)
 {
+#if (CHASSIS_LINE_TEST_STANDALONE != 0)
+    // 独立试车允许没有遥控器；其他模式仍沿用失联安全停车。
+    if (s_mode == APP_MODE_COMP_AUTO_V) return;
+#endif
     if (s_mode == APP_MODE_INIT_V)
     {
         return;

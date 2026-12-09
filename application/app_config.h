@@ -139,21 +139,27 @@
 // 底盘控制参数，由电控A维护。
 // 0表示尚未确认，不是可直接运行的调试参数。
 #define CHASSIS_WHEEL_RADIUS_M       0.026f  // 实测直径52mm，半径26mm，单位m。
-#define CHASSIS_HALF_LENGTH_M        0.0875f // 实测前后轮中心距离175mm的一半，单位m。
-#define CHASSIS_HALF_WIDTH_M         0.1022f // 实测左右轮中心距离204.4mm的一半，单位m。
+#define CHASSIS_HALF_LENGTH_M        0.0800f // 新底盘前后轮中心距160mm的一半，单位m。
+#define CHASSIS_HALF_WIDTH_M         0.1122f // 新底盘左右轮中心距224.4mm的一半，单位m。
 
-#define CHASSIS_LINEAR_ACCEL         0.0f  // 平移加速度限制，单位m/s²。
-#define CHASSIS_LINEAR_DECEL         0.0f  // 平移减速度限制，单位m/s²。
-#define CHASSIS_ANGULAR_ACCEL        0.0f  // 旋转角加速度限制，单位rad/s²。
-#define CHASSIS_ANGULAR_DECEL        0.0f  // 旋转角减速度限制，单位rad/s²。
+// 2026-11-30 本地遥控试车初值：以下7项未实测，不作为正式标定提交。
+// 试车后决定保留或恢复；原值均为0.0f，恢复时只改这7项。
+#define CHASSIS_MANUAL_LINEAR_ACCEL 0.40f
+#define CHASSIS_MANUAL_LINEAR_DECEL 0.60f
+#define CHASSIS_MANUAL_ANGULAR_ACCEL 4.10f
+#define CHASSIS_MANUAL_ANGULAR_DECEL 4.50f
+#define CHASSIS_LINEAR_ACCEL 0.26f  // 平移加速度0.26m/s²：纯平移时对应轮速每秒增加10rad/s。
+#define CHASSIS_LINEAR_DECEL 0.40f  // 平移减速度限制，单位m/s²。
+#define CHASSIS_ANGULAR_ACCEL 2.74f  // 车身角加速度；纯旋转时约对应轮速每秒增加20rad/s，待实测。
+#define CHASSIS_ANGULAR_DECEL 3.00f  // 旋转角减速度限制，单位rad/s²。
 
 // 手动速度上限，由电控A标定，电控B读取并换算摇杆目标。
-// 0表示尚未标定，暂不允许运动。
-#define CHASSIS_MAX_LINEAR_MPS  0.0f  // 前后、横移单轴满幅速度，单位m/s。
-#define CHASSIS_MAX_ANGULAR_RPS 0.0f  // 旋转满幅角速度，单位rad/s，不是圈/s。
+// 当前非零值仅供低速遥控试车，尚未实测；0表示禁用。
+#define CHASSIS_MAX_LINEAR_MPS 0.94f  // 前后、横移单轴满幅速度，单位m/s。
+#define CHASSIS_MAX_ANGULAR_RPS 2.16f  // 旋转满幅角速度，单位rad/s，不是圈/s。
 
-#define CHASSIS_MAX_WHEEL_SPEED_RAD_S 0.0f // 轮轴角速度上限，单位rad/s。
-#define CHASSIS_COUNTS_PER_REV       1007U // 输出轮一圈实测计数，已包含倍频及减速机构，不再乘减速比。
+#define CHASSIS_MAX_WHEEL_SPEED_RAD_S 100.0f // 四轮目标角速度上限，单位rad/s；不代表电机实测可达速度。
+#define CHASSIS_COUNTS_PER_REV       1040U // 输出轮一圈实测计数，已包含倍频及减速机构，不再乘减速比。
 
 // 2026-11-27单轮实测：四轮共用增益，积分各自保存；整车负载下仍需验证。
 #define CHASSIS_SPEED_KP             40.0f
@@ -180,41 +186,130 @@
 #define CHASSIS_HARDWARE_DUTY_MIN    (-600.0f)
 #define CHASSIS_HARDWARE_DUTY_MAX    1000.0f
 
-// 循迹参数，0表示尚未标定，暂不作为可运行参数。
-#define CHASSIS_LINE_FORWARD_MPS   0.0f  // 循迹前进速度，单位m/s。
+// 本地遥控循迹试车：1将模式1用于单独循迹；0恢复原比赛自动流程。未实测，不提交上传。
+#define CHASSIS_REMOTE_LINE_TEST 1U
+// 汇合试车：探头中心沿所选支路越过分叉中心100mm起步，车头沿线摆正；不自动选路。
+#define CHASSIS_MERGE_TRIAL_ENABLE 1U
+#define CHASSIS_LAP_TRIAL_ENABLE 1U
+#ifndef CHASSIS_LAP_OBSERVE_ONLY
+#define CHASSIS_LAP_OBSERVE_ONLY 0U // 对照固件设1：圆环只观察，不接管普通循迹。
+#endif
+#define CHASSIS_TRIAL_BLUE_SIDE 0U // 红方0；蓝方1，镜像入环/出环侧。
+// 原规则图2500mm标尺估算：中心线直径约350mm、周长约1.10m；均需实车校准。
+#define CHASSIS_LAP_APPROACH_MIN_M 0.00f // 入口识别范围下沿，从汇合完成位置开始就允许识别
+#define CHASSIS_LAP_APPROACH_MAX_M 0.60f // 入口识别范围上沿，扩大窗口避免漏检
+// 车中心轨迹初值：2*pi*sqrt((0.35/2)^2-0.1123^2)约0.84m，编码器测的是车中心。
+#define CHASSIS_LAP_BODY_LAP_M 0.85f
+#define CHASSIS_LAP_FULL_MIN_RATIO 0.95f // 入圈后约808mm才开放出口选组。
+#define CHASSIS_LAP_FULL_MAX_RATIO 1.35f
+#define CHASSIS_LAP_TRIAL_SPEED_MPS 0.10f
+#define CHASSIS_LAP_FOLLOW_SPEED_SCALE 1.20f // 仅绕圈有线时提高前进速度。
+#define CHASSIS_LAP_EXIT_BLACK_MAX_S 1.0f // 出口全黑最多低速通过约100mm。
+#define CHASSIS_LAP_TRIAL_TOTAL_S 30.0f
+#define CHASSIS_LAP_ENTER_MAX_S 3.0f
+#define CHASSIS_LAP_EXIT_CLEAR_M 0.020f // 出口初见到交回普通循迹的车体前进量，初值一条线宽。
+#define CHASSIS_LAP_EXIT_MAX_S 3.0f // 连续缺失出口侧与中线的时限。
+#define CHASSIS_CURVE_RECOVER_MAX_S 2.5f
+#define CHASSIS_MERGE_GROUP_JUMP_MM 20.0f // 线组连续性容差，毫米。
+#define CHASSIS_MERGE_GROUP_MEMORY_S 0.08f // 模糊时最多保留80ms历史。
+// 红方出口侧偏好，只在等距候选时使用，不是固定转向。
+#define CHASSIS_MERGE_ROUTE1_DIRECTION (-1)
+#define CHASSIS_MERGE_ROUTE3_DIRECTION 1
+#ifndef CHASSIS_MERGE_TRIAL_ROUTE
+#define CHASSIS_MERGE_TRIAL_ROUTE 3U // 1左折线、2中间直角、3右曲线（红方图示）。
+#endif
+// 起步时探头沿所选路线已越过分叉中心的距离；在中心起步填0，单位m。
+#define CHASSIS_MERGE_TRIAL_START_M 0.10f
+#define CHASSIS_MERGE_TRIAL_SPEED_MPS 0.075f
+#define CHASSIS_CURVE_MERGE_SPEED_MPS 0.075f // 仅曲线汇合阶段提速；等待与接线共用。
+// 图片取点的沿线距离初值，需用实测记录修正，不是精确定位。
+#define CHASSIS_MERGE_ROUTE1_M 1.64f
+#define CHASSIS_MERGE_ROUTE2_M 1.91f
+#define CHASSIS_MERGE_ROUTE3_M 1.55f
+#define CHASSIS_MERGE_PREPARE_AHEAD_M 0.25f
+#define CHASSIS_MERGE_EARLY_M 0.12f // 轮胎紧固后，曲线/钝角汇合观察累计提前120mm；直角不变。
+#define CHASSIS_CURVE_MERGE_DELAY_M 0.09f // 曲线比原观察入口晚90mm。
+#define CHASSIS_MERGE_WINDOW_AFTER_M 0.15f
+#define CHASSIS_MERGE_PASS_TIMEOUT_S 3.0f
+#define CHASSIS_MERGE_PASS_MAX_M 0.20f
+#define CHASSIS_MERGE_PASS_MIN_M 0.04f
+#define CHASSIS_MERGE_PASS_TURN_RPS 0.50f
+#define CHASSIS_MERGE_EXIT_COUNT 5U
+#define CHASSIS_MERGE_CANDIDATE_STEP_MM 30.0f // 允许外侧43mm到内侧15mm的相邻过渡。
+#define CHASSIS_MERGE_RECOVER_GRACE_S 0.08f // 短时衔接，不刷新可靠历史。
+#define CHASSIS_MERGE_RECOVER_MPS 0.03f
+#define CHASSIS_MERGE_RECOVER_TURN_RPS 0.50f
+#define CHASSIS_MERGE_RECOVER_MAX_S 1.0f // 本次汇合累计恢复时间，包含在3秒总预算中。
+// 模式1统一使用同一套循迹算法，不按直角、钝角或锐角切换；三条路线共用此补偿。
+// 循迹试车上电启动：初始化完成后进入模式1，该模式允许无遥控运行。
+// 改为0后恢复遥控切模式启动。
+#ifndef CHASSIS_LINE_TEST_BOOT_START
+#define CHASSIS_LINE_TEST_BOOT_START 0U // 上电保持初始化/遥控待命，收到遥控模式命令后再切换。
+#endif
+#define CHASSIS_LINE_TEST_STANDALONE (CHASSIS_REMOTE_LINE_TEST && CHASSIS_LINE_TEST_BOOT_START)
+#define CHASSIS_REMOTE_LINE_LATERAL_DECEL 2.0f // 循迹时横移目标归零的减速度，单位m/s²。
+#define CHASSIS_REMOTE_LINE_PERIOD_S 0.010f // 循迹10ms一次，和轮速PI同步。
+#define CHASSIS_REMOTE_LINE_FORWARD_MPS 0.21f // 连续居中确认后的前进速度，单位m/s；偏差大时仍降速。
+#define CHASSIS_REMOTE_LINE_SLOW_MPS 0.10f // 偏差较大或尚未确认居中时的前进速度，单位m/s。
+#define CHASSIS_REMOTE_LINE_EDGE_MPS 0.0975f // 外侧参与旋转纠偏时前进速度，原0.05乘1.95。
+#define CHASSIS_REMOTE_LINE_KP 0.20f // 每毫米偏差对应的转向角速度，单位rad/s/mm。
+#define CHASSIS_REMOTE_LINE_KD 0.0f // 毫米偏差的微分增益，本轮关闭。
+#define CHASSIS_REMOTE_LINE_OFFSET_FILTER_TAU_S 0.0f // 偏差低通时间常数，0表示关闭，避免额外转向延迟。
+#define CHASSIS_REMOTE_LINE_MEMORY_S 0.30f // 全白开始时，最近有效偏差的最大允许年龄。
+#define CHASSIS_REMOTE_LINE_MEMORY_MIN_MM 8.0f // 最近偏差达到此值才允许沿历史转向恢复。
+#define CHASSIS_REMOTE_LINE_WHITE_GRACE_S 0.26f // 速度提高1.95倍，记忆时间约除以1.95，限制旧动作行程。
+#define CHASSIS_REMOTE_LINE_WHITE_GRACE_MPS 0.0585f // 旋转记忆期前进速度，原0.03乘1.95，单位m/s。
+#define CHASSIS_REMOTE_LINE_D_FILTER_TAU_S 0.02f // 微分滤波时间常数，秒。
+#define CHASSIS_REMOTE_LINE_D_MAX_CONTRIBUTION 0.3f // 启用D时限制数字跳变造成的冲击，rad/s。
+#define CHASSIS_REMOTE_LINE_MAX_TURN_RPS 2.925f
+#define CHASSIS_REMOTE_LINE_TURN_THRESHOLD_RPS 1.95f // 降速判据与转向需求同步乘1.95。
+#define CHASSIS_REMOTE_LINE_STABLE_COUNT 15U // 连续居中15个采样周期后允许高速，10ms采样约150ms。
+#define CHASSIS_REMOTE_LINE_CENTER_CONFIDENCE_HOLD_S 0.03f // 01010/10101仅在明确居中后的30ms内沿用置信度。
+#define CHASSIS_REMOTE_LINE_SPLIT_HOLD_S 0.08f // 侧偏连续多点或10001建立方向保护，最多80ms；中间线或反侧单点连续3拍解除。
+#define CHASSIS_REMOTE_LINE_SEARCH_RPS 1.17f // 普通循迹旋转找线速度，rad/s。
+#define CHASSIS_REMOTE_LINE_SEARCH_TIMEOUT_S 4.0f // 连续全白最多找线4秒，包含开头的记忆过渡。
+#define CHASSIS_REMOTE_LINE_UNCLEAR_TIMEOUT_S 1.0f // 模糊图案零目标等待上限。
+#define CHASSIS_REMOTE_LINE_RECOVERY_TIMEOUT_S 5.0f // 全白和模糊图案交替时最多恢复5秒，检测到有效线路后清零。
+#define CHASSIS_REMOTE_LINE_ANGULAR_ACCEL 39.0f // 旋转加速度原20乘1.95，单位rad/s²。
+#define CHASSIS_REMOTE_LINE_ANGULAR_DECEL 58.5f // 旋转减速度原30乘1.95，单位rad/s²。
+// 本地五路试车不再使用固定左/右动作，按实际偏差方向找线。
+// 以下为循迹初始试调值，不代表场地标定完成。
+#define CHASSIS_LINE_FORWARD_MPS   0.12f  // 循迹前进速度，单位m/s。
 // 特征观察速度，单位m/s；0表示未标定，实测后应低于正常循迹速度。
-#define CHASSIS_LINE_OBSERVE_MPS   0.0f
+#define CHASSIS_LINE_OBSERVE_MPS   0.08f
 
 // 最长观察时间，秒；0表示尚未配置，进入观察即报告失败。
-#define CHASSIS_LINE_OBSERVE_TIMEOUT_S  0.0f
+#define CHASSIS_LINE_OBSERVE_TIMEOUT_S  3.0f
 
 // 正常循迹允许连续模糊图案的最长时间，秒；0表示尚未配置。
-#define CHASSIS_LINE_UNCLEAR_TIMEOUT_S  0.0f
-#define CHASSIS_LINE_KP            0.0f  // 转向比例系数，单位(rad/s)/mm。
-#define CHASSIS_LINE_MAX_TURN_RPS  0.0f  // 转向角速度绝对值上限，单位rad/s。
+#define CHASSIS_LINE_UNCLEAR_TIMEOUT_S  0.5f
+#define CHASSIS_LINE_KP            0.03f  // 转向比例系数，单位(rad/s)/mm。
+#define CHASSIS_LINE_MAX_TURN_RPS  0.60f  // 转向角速度绝对值上限，单位rad/s。
 
 // 外侧连续检测到黑色的确认次数，初始值等待实车验证。
 #define CHASSIS_LINE_CONFIRM_COUNT  3U
 
 // 大转弯角速度的大小，单位rad/s；0表示尚未标定。
-#define CHASSIS_LINE_TURN_RPS        0.0f
+#define CHASSIS_LINE_TURN_RPS        0.60f
 
 // 一次转弯允许的最长时间，单位秒；0表示尚未配置。
-#define CHASSIS_LINE_TURN_TIMEOUT_S  0.0f
+#define CHASSIS_LINE_TURN_TIMEOUT_S  5.0f
 
 // 普通丢线恢复参数：0表示尚未标定，不能用于实车找线。
-#define CHASSIS_LINE_RECOVER_RPS        0.0f  // 原地找线角速度，rad/s。
-#define CHASSIS_LINE_RECOVER_TIMEOUT_S  0.0f  // 最长找线时间，秒。
+#define CHASSIS_LINE_RECOVER_RPS        0.35f  // 原地找线角速度，rad/s。
+#define CHASSIS_LINE_RECOVER_TIMEOUT_S  2.0f  // 最长找线时间，秒。
 
 // 自动流程配置：0占位尚未标定；写好流程不等于解锁实车。
 #define CHASSIS_AUTO_MOTION_READY       0U  // 自动运动总开关，当前关闭。
-#define CHASSIS_HANDOFF_TIMEOUT_S      0.0f // 连续交接等待B的时限。
-#define CHASSIS_GAP_SPEED_MPS          0.0f
-#define CHASSIS_GAP_TIMEOUT_S          0.0f
-#define CHASSIS_LAP_TIMEOUT_S          0.0f
-#define CHASSIS_TUNNEL_SPEED_MPS       0.0f
-#define CHASSIS_TUNNEL_TIMEOUT_S       0.0f
-#define CHASSIS_STOP_WHEEL_RPS         0.0f
-#define CHASSIS_STOP_CONFIRM_S         0.0f // 有效四轮反馈连续停稳时间。
+#define CHASSIS_SECOND_GAP_MIN_M 0.90f // 从绿灯放行、第二段里程归零处起算，允许全白断线的窗口起点。
+#define CHASSIS_SECOND_GAP_MAX_M 1.10f // 第二段全白断线窗口终点。
+#define CHASSIS_SECOND_END_M 1.60f
+#define CHASSIS_SECOND_END_ENABLE 0U // 终点未标定，禁止凭估算里程和任意黑点停车。
+#define CHASSIS_SECOND_GAP_MAX_TRAVEL_M 0.080f // 从实际全白起点计，跨线最多80mm。
+#define CHASSIS_GAP_SPEED_MPS          0.15f // 断线跨越速度，第二段隧道内断线使用
+#define CHASSIS_GAP_TIMEOUT_S          3.0f  // 断线跨越及重新见线确认的最长时间
+// 本地遥控试车补充，未实测；切模式停车后必须能完成停稳确认。原值均为0.0f。
+#define CHASSIS_STOP_WHEEL_RPS         0.20f
+#define CHASSIS_STOP_CONFIRM_S         0.10f // 有效四轮反馈连续停稳时间。
 
 #endif /* APP_CONFIG_H */
