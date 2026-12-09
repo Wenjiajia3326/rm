@@ -4,7 +4,7 @@
 #include "line.h"
 #include "mecanum.h"
 
-// 普通循迹、转弯记忆及找线恢复的状态，由调用者持有。
+/// @brief 普通循迹、转弯记忆及找线恢复的运行状态。
 typedef struct
 {
     LineFollowState pd;
@@ -19,7 +19,7 @@ typedef struct
     float last_correction;
     float valid_age;//	最近有效偏差已经过去的时间，用于判断方向记忆是否过期。
     float recovery_correction;
-    uint8_t last_lateral;//不是关闭了横移吗 怎么说是横移还是旋转
+    uint8_t last_lateral;
     uint8_t recovery_lateral;
     int8_t edge_candidate;//当前候选最外侧探头的方向
     float edge_time;// 同一侧探头触发了多久
@@ -61,7 +61,7 @@ typedef struct
     float white_grace_s;
 } LineTrackConfig;
 
-// 阶段提供选组结果和速度约束，算法只处理当前采样。
+/// @brief 应用阶段提供的选组结果和速度约束。
 typedef struct
 {
     uint8_t group_selected;
@@ -70,15 +70,20 @@ typedef struct
     float pivot_forward_m;
 } LineTrackOptions;
 
-void Line_Track_SetCorrection(ChassisSpeed *target, float correction,
-                              uint8_t lateral, float pivot_forward_m);
+/// @brief 设置循迹角速度修正，不改变平移速度。
+/// @param target 底盘速度目标。
+/// @param correction 角速度修正量，rad/s。
+void Line_Track_SetCorrection(ChassisSpeed *target, float correction);
+/// @brief 清空循迹运行状态并初始化记忆年龄。
 void Line_Track_Reset(LineTrackState *state, const LineTrackConfig *config);
+/// @brief 更新循迹记忆计时器。
 void Line_Track_Tick(LineTrackState *state, const LineTrackConfig *config, float dt_s);
+/// @brief 根据当前有效线组更新循迹控制目标。
 uint8_t Line_Track_Update(LineTrackState *state, const LineTrackConfig *config,
     const LineInput *input, const LinePattern *pattern, float offset, float sample_dt,
     const LineTrackOptions *options, ChassisSpeed *target, uint8_t permitted);
 uint8_t Line_Track_Recover(LineTrackState *state, const LineTrackConfig *config,
     const LinePattern *pattern, float sample_dt, ChassisSpeed *target,
-    uint8_t permitted, float pivot_forward_m);
+    uint8_t permitted);
 
 #endif

@@ -5,7 +5,7 @@
 #include "line.h"
 #include "app_line_frame.h"
 
-// 曲线/折线汇合策略：关闭、基准、先锁噪音侧、先锁接线侧。
+/// @brief 曲线/折线汇合策略。
 enum { CURVE_MERGE_OFF, CURVE_MERGE_BASELINE, CURVE_MERGE_NOISE_FIRST, CURVE_MERGE_LOCK_ENTRY };
 
 typedef struct
@@ -16,7 +16,7 @@ typedef struct
     uint8_t reference_valid;       // 噪音侧基准是否已经锁定。
 } AppLineMergeDirection;
 
-// 锁定首次单侧噪音，曲线允许全黑触发，折线等待对侧线组。
+/// @brief 观察汇合信号并记录方向参考。
 void App_Line_Merge_Observe(AppLineMergeDirection *state,
                             const LineInput *input, uint8_t allow_all_black,
                             uint8_t all_black);
@@ -58,28 +58,28 @@ typedef struct
     uint8_t curve_reference_valid;// 曲线噪音侧基准是否有效。
 } AppLineMergeState;
 
-// 设置曲线/折线汇合策略；进入或退出策略时更新相关状态。
+/// @brief 设置曲线/折线汇合策略。
 void App_Line_Merge_SetPolicy(AppLineMergeState *state, uint8_t enabled);
-// 设置汇合通过状态：0普通，1接线，2失败。
+/// @brief 设置汇合通过状态：0普通，1接线，2失败。
 void App_Line_Merge_SetPass(AppLineMergeState *state, uint8_t pass_state);
-// 设置汇合方向：+左、-右、0关闭。
+/// @brief 设置汇合方向：+左、-右、0关闭。
 void App_Line_Merge_SetDirection(AppLineMergeState *state, int8_t direction);
-// 处理曲线噪音侧观察和接线触发；返回1表示本拍由曲线逻辑接管。
+/// @brief 处理曲线噪音侧观察和接线触发；返回1表示本拍已接管。
 uint8_t App_Line_Merge_UpdateCurve(AppLineMergeState *state, const AppLineFrame *frame, const LineInput *input, const LinePattern *pattern,
                                 float sample_dt, ChassisSpeed *target,
                                 uint8_t permitted, uint8_t *result);
-// 执行汇合通过/恢复动作；返回1表示本拍由汇合动作逻辑接管。
+/// @brief 执行汇合通过/恢复动作；返回1表示本拍已接管。
 uint8_t App_Line_Merge_UpdatePass(AppLineMergeState *state, const AppLineFrame *frame, const LinePattern *pattern, float sample_dt,
                                ChassisSpeed *target, uint8_t permitted,
                                uint8_t *result);
-// 选择汇合候选线组并校验偏差；返回1表示本拍已接管处理。
+/// @brief 选择汇合候选线组并校验偏差；返回1表示本拍已接管。
 uint8_t App_Line_Merge_Select(AppLineMergeState *state, const AppLineFrame *frame,
     const LineInput *input, const LinePattern *pattern, float *offset,
     float sample_dt, ChassisSpeed *target, uint8_t permitted, uint8_t *result,
     uint8_t *selected);
-// 更新可用于后续恢复和诊断的汇合历史。
+/// @brief 更新汇合历史供恢复和诊断使用。
 void App_Line_Merge_Record(AppLineMergeState *state, const AppLineFrame *frame, const ChassisSpeed *target, uint8_t permitted);
-// 清空汇合算法运行状态。
+/// @brief 清空汇合算法运行状态。
 void App_Line_Merge_Reset(AppLineMergeState *state);
 
 #endif
