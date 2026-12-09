@@ -11,13 +11,9 @@ void App_Remote_Line_SetSpeedLimit(float speed_mps);
 void App_Remote_Line_SetMergeDirection(int8_t direction);
 // 0普通选组，1有界通过，2失败停车；仅由同任务的汇合阶段管理调用。
 void App_Remote_Line_SetMergePass(uint8_t state);
-// 设置曲线/折线汇合策略，取值见 app_line_merge.h 中的 CURVE_MERGE_*。
-void App_Remote_Line_SetCurveMerge(uint8_t enabled);
-// 开关曲线路段宽黑信号处理。
-void App_Remote_Line_SetWideCrossing(uint8_t enabled);
-// 更新第二段隧道任务的启用状态和当前里程。
+void App_Remote_Line_SetCurveMerge(uint8_t enabled);//设置曲线/折线汇合策略。
+void App_Remote_Line_SetWideCrossing(uint8_t enabled);//宽黑处理
 void App_Remote_Line_SetSecondSegment(uint8_t enabled,float progress_m);
-// 设置圆环阶段选线侧和模式；side为+左/-右，mode由路线任务阶段定义。
 void App_Remote_Line_SetJunction(int8_t side, uint8_t mode);
 
 // 遥控循迹试车入口：返回本周期是否允许底盘输出；不直接操作电机。
