@@ -8,6 +8,7 @@
 #include "app_config.h"
 #include "vision_protocol.h"
 #include "main.h"           /* HAL_GetTick */
+#include "bsp_uart.h"      /* 舵机指令直通 */
 
 /** 已锁定的路线：0 = 未锁定，1~3 = 已锁定 */
 static uint8_t s_route;
@@ -26,6 +27,15 @@ static uint8_t s_vision_ok;
 
 /** 相机正常：心跳里的 state.bit0 */
 static uint8_t s_camera_ok;
+
+/** 帧率字段有效：心跳里的 state.bit1 */
+static uint8_t s_fps_valid;
+
+/** 视觉软件主版本：心跳里的 state.bit2..4（V2 = 2） */
+static uint8_t s_software_version;
+
+/** 灯色有效期（ms）：取帧里的 ttl 字段，单位 50 ms */
+static uint16_t s_light_ttl_ms;
 
 /** seq 诊断用：上一帧序号 / 是否已建立基准 */
 static uint8_t s_last_seq;
@@ -93,6 +103,13 @@ static void App_Vision_HandleLight(const VisionFrame_t *frame, uint32_t now)
 
     s_light = frame->vision_light;
     s_light_tick = now;
+
+    /* 有效期跟着视觉走：ttl 单位 50 ms；没填（0）时退回默认值 */
+    s_light_ttl_ms = (uint16_t)((uint16_t)frame->vision_ttl_50ms * 50U);
+    if (s_light_ttl_ms == 0U)
+    {
+        s_light_ttl_ms = VISION_MSG_TTL_MS;
+    }
 }
 
 /**
@@ -109,7 +126,10 @@ static void App_Vision_HandleHeartbeat(const VisionFrame_t *frame, uint32_t now)
 
     s_heartbeat_tick = now;
 
-    camera = (uint8_t)(frame->vision_state & 0x01U);
+    camera = (uint8_t)(((frame->vision_state & VISION_STATE_ONLINE) != 0U) ? 1U : 0U);
+    s_fps_valid = (uint8_t)(((frame->vision_state & VISION_STATE_FPS_VALID) != 0U) ? 1U : 0U);
+    s_software_version = (uint8_t)((frame->vision_state & VISION_STATE_VERSION_MASK)
+                                   >> VISION_STATE_VERSION_SHIFT);
 
     if (s_vision_ok == 0U)
     {
@@ -119,7 +139,8 @@ static void App_Vision_HandleHeartbeat(const VisionFrame_t *frame, uint32_t now)
         Vision_ResetSeqExpectation();
         s_have_seq = 0U;
 
-        LOG("vision online (camera=%u fps=%u)\r\n", s_camera_ok, frame->vision_fps);
+        LOG("vision online (camera=%u fps=%u fps_ok=%u ver=%u)\r\n",
+            s_camera_ok, frame->vision_fps, s_fps_valid, s_software_version);
         return;
     }
 
@@ -151,7 +172,7 @@ static void App_Vision_CheckTimeouts(uint32_t now)
     /* 灯色时效：过期即视为没看见 */
     if (s_light != 0U)
     {
-        if ((now - s_light_tick) > VISION_MSG_TTL_MS)
+        if ((now - s_light_tick) > (uint32_t)s_light_ttl_ms)
         {
             s_light = 0U;
         }
@@ -179,8 +200,73 @@ void App_Vision_Init(void)
     }
 }
 
+#if (APP_SERIAL_CMD_ENABLE != 0)
+
+/**
+ * @brief 视觉口收到的 "@#xxx!" 直接转发给舵机总线（调试用）
+ * @note  视觉帧的帧头不是 '@'（0x40），所以不会和正常视觉数据冲突。
+ *        用法：串口助手往视觉口发 "@#000PID002!"，主控转发 "#000PID002!" 给舵机。
+ */
+static void App_Vision_ForwardServoCommand(void)
+{
+    char buffer[32];
+    uint8_t length;
+    uint8_t ch;
+
+    while (BSP_Uart_GetAvailableDataSize(BSP_UART_VISION) > 0U)
+    {
+        uint8_t head = BSP_Uart_ReadByte(BSP_UART_VISION, 0U);
+
+        if (head != (uint8_t)'@')
+        {
+            /* 视觉帧头：交给后面的视觉解析器 */
+            if (head == (uint8_t)APP_FRAME_HEAD0)
+            {
+                return;
+            }
+
+            /* 其它杂字节（如发送新行留下的 CR LF）直接丢弃，避免堵住缓冲区 */
+            BSP_Uart_AddReadIndex(BSP_UART_VISION, 1U);
+            continue;
+        }
+
+        BSP_Uart_AddReadIndex(BSP_UART_VISION, 1U);   /* 吃掉 '@' */
+
+        length = 0U;
+        while ((BSP_Uart_GetAvailableDataSize(BSP_UART_VISION) > 0U) &&
+               (length < (uint8_t)(sizeof(buffer) - 1U)))
+        {
+            ch = BSP_Uart_ReadByte(BSP_UART_VISION, 0U);
+            BSP_Uart_AddReadIndex(BSP_UART_VISION, 1U);
+            buffer[length] = (char)ch;
+            length++;
+
+            if (ch == '!')
+            {
+                break;
+            }
+        }
+
+        buffer[length] = '\0';
+
+        /* 只转发以 '!' 结尾的完整指令 */
+        if ((length >= 2U) && (buffer[length - 1U] == '!'))
+        {
+            BSP_Uart_SendData(BSP_UART_SERVO, (const uint8_t *)buffer, length);
+            LOG("[servo] %s\r\n", buffer);
+        }
+    }
+}
+
+#endif /* APP_SERIAL_CMD_ENABLE */
+
 void App_Vision_Update(void)
 {
+    /* 先处理舵机指令直通，再走正常视觉解析 */
+#if (APP_SERIAL_CMD_ENABLE != 0)
+    App_Vision_ForwardServoCommand();
+#endif
+
     VisionFrame_t frame;
     uint32_t now;
 

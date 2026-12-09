@@ -15,14 +15,15 @@
 #define REMOTE_OFFSET_LEN       4U
 #define REMOTE_OFFSET_VX        5U
 #define REMOTE_OFFSET_VY        6U
-#define REMOTE_OFFSET_BTN_LOW   7U
-#define REMOTE_OFFSET_BTN_HIGH  8U
-#define REMOTE_OFFSET_MODE      9U
-#define REMOTE_OFFSET_TERRAIN   10U
-#define REMOTE_OFFSET_LEVEL     11U
-#define REMOTE_OFFSET_LOAD      12U
-#define REMOTE_OFFSET_SEQ       13U
-#define REMOTE_OFFSET_CRC       14U
+#define REMOTE_OFFSET_VX2       7U
+#define REMOTE_OFFSET_VY2       8U
+#define REMOTE_OFFSET_BTN_LOW   9U
+#define REMOTE_OFFSET_BTN_HIGH  10U
+#define REMOTE_OFFSET_MODE      11U
+#define REMOTE_OFFSET_TERRAIN   12U
+#define REMOTE_OFFSET_SLOT     13U
+#define REMOTE_OFFSET_SEQ       14U
+#define REMOTE_OFFSET_CRC       15U
 
 /** 上一帧序号 */
 static uint8_t s_last_seq;
@@ -81,12 +82,7 @@ static uint8_t Remote_IsFieldValid(const RemoteData_t *data)
         return 0U;
     }
 
-    if (data->level >= LEVEL_NUM)
-    {
-        return 0U;
-    }
-
-    if (data->load > LOAD_CARRY_V)
+    if (data->slot >= ARM_SLOT_AMOUNT)
     {
         return 0U;
     }
@@ -154,12 +150,13 @@ uint8_t Remote_GetFrame(RemoteData_t *out)
         /* 有效帧：按偏移填入结构体 */
         data.vx       = (int8_t)BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_VX);
         data.vy       = (int8_t)BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_VY);
+        data.vy2      = (int8_t)BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_VY2);
         data.btn_low  = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_BTN_LOW);
         data.btn_high = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_BTN_HIGH);
         data.mode     = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_MODE);
         data.terrain  = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_TERRAIN);
-        data.level    = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_LEVEL);
-        data.load     = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_LOAD);
+        data.vx2      = (int8_t)BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_VX2);
+        data.slot    = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_SLOT);
         data.seq      = BSP_Uart_ReadByte(BSP_UART_REMOTE, REMOTE_OFFSET_SEQ);
 
         BSP_Uart_AddReadIndex(BSP_UART_REMOTE, APP_FRAME_LEN_REMOTE);

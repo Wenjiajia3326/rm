@@ -4,9 +4,9 @@
  * @owner   电控B
  *
  * 帧结构（与遥控帧协议 V1.3 一致）：
- *   [0]AA [1]55 [2]VER=0x02 [3]TYPE=0x20 [4]LEN=9
- *   [5]vx [6]vy [7]btn_low [8]btn_high
- *   [9]mode [10]terrain [11]level [12]load [13]seq [14]CRC8
+ *   [0]AA [1]55 [2]VER=0x03 [3]TYPE=0x20 [4]LEN=10
+ *   [5]vx [6]vy [7]vx2 [8]vy2 [9]btn_low [10]btn_high
+ *   [11]mode [12]terrain [13]slot [14]seq [15]CRC8
  */
 
 #ifndef REMOTE_PROTOCOL_H
@@ -17,14 +17,15 @@
 /** 一帧遥控数据（手持端"已生效"的值，不是候选） */
 typedef struct
 {
-    int8_t  vx;         /**< 前后，-100~100，+ 为前 */
-    int8_t  vy;         /**< 平移，-100~100，+ 为左 */
+    int8_t  vx;         /**< 左杆前后，-100~100，+ 为车头 */
+    int8_t  vy;         /**< 左杆左右，-100~100，+ 为左侧 */
+    int8_t  vx2;        /**< 右杆上下：高度（默认）或单控关节 */
+    int8_t  vy2;        /**< 右杆左右：夹爪开合（仅默认模式） */
     uint8_t btn_low;    /**< 低 8 键：动作 + 旋转 */
-    uint8_t btn_high;   /**< 高 8 键：bit0 精细切换、bit1 急停 */
+    uint8_t btn_high;   /**< 高 8 键：bit0 精细、bit1 急停、bit2 3号单控 */
     uint8_t mode;       /**< 模式：APP_MODE_*_V */
     uint8_t terrain;    /**< 地形档：TERRAIN_*_V */
-    uint8_t level;      /**< 高度档索引 */
-    uint8_t load;       /**< 载荷：LOAD_EMPTY_V / LOAD_CARRY_V */
+    uint8_t slot;      /**< 槽位索引，0 起 */
     uint8_t seq;        /**< 帧序号 */
 } RemoteData_t;
 

@@ -167,6 +167,9 @@ void StartRobotTask(void *argument)
     (void)App_Selftest_Run();
 #endif
 
+    /* 自测结束后再回中位，避免被自测里的 PDST 打断 */
+    App_Arm_BootHome();
+
     // 仅启动一次，保存底盘是否准备成功。
     chassis_ready = App_Chassis_Start(); // 检查配置并初始化底盘，把启动结果保存下来。
 #if (CHASSIS_LINE_TEST_STANDALONE != 0)
@@ -190,7 +193,7 @@ void StartRobotTask(void *argument)
         App_Remote_Update(); // 处理遥控帧、模式、按键和失联判断。
         App_Vision_Update(); // 处理视觉路线、灯色和在线状态。
         App_Robot_Update();  // 推进整机状态：自动流程、调试推进。
-        App_Arm_Update();    // 推进机械臂分段动作。
+        App_Arm_Update();
 
         current_ms = HAL_GetTick(); // 记录本轮实际开始处理的毫秒时刻。
         elapsed_ms = current_ms - previous_ms; // 本次减上次，得到实际间隔。
@@ -226,20 +229,26 @@ void StartRobotTask(void *argument)
         if ((drive_ok != 0U) &&
             ((mode == APP_MODE_COMP_MANUAL_V) || (mode == APP_MODE_CHASSIS_DEBUG_V)))
         {
-            // 互锁限速：收纳空载 100%，臂未收纳 50%，携块 70%，同时满足取小。
-            // 动作进行中已由 drive_ok 直接关掉，不在这里。
-            drive_scale = (float)CHASSIS_LIMIT_NORMAL_PCT / 100.0f;
-
-            if (App_Arm_IsStowed() == 0U)
+            // 互锁限速：按机械臂姿态分档，动作执行中已由 drive_ok 直接关掉。
+            // 载荷维度已取消 —— 夹爪改手动后主控不知道有没有携块。
+            switch (App_Arm_GetPose())
             {
-                drive_scale = APP_MIN(drive_scale,
-                                      (float)CHASSIS_LIMIT_ARM_OUT_PCT / 100.0f);
-            }
+                case ARM_POSE_STOW:
+                    drive_scale = (float)CHASSIS_LIMIT_STOW_PCT / 100.0f;
+                    break;
 
-            if (App_Robot_GetLoad() == LOAD_CARRY_V)
-            {
-                drive_scale = APP_MIN(drive_scale,
-                                      (float)CHASSIS_LIMIT_CARRY_PCT / 100.0f);
+                case ARM_POSE_SAFE:
+                    drive_scale = (float)CHASSIS_LIMIT_SAFE_PCT / 100.0f;
+                    break;
+
+                case ARM_POSE_EXTENDED:
+                    drive_scale = (float)CHASSIS_LIMIT_EXTENDED_PCT / 100.0f;
+                    break;
+
+                case ARM_POSE_OTHER:
+                default:
+                    drive_scale = (float)CHASSIS_LIMIT_UNKNOWN_PCT / 100.0f;
+                    break;
             }
 
             manual_target.vx = (float)App_Remote_GetVx() * CHASSIS_MAX_LINEAR_MPS * drive_scale / 100.0f;

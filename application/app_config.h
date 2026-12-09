@@ -32,7 +32,7 @@
 #define APP_FRAME_HEAD0                 0xAAU   ///< 帧头第 1 字节
 #define APP_FRAME_HEAD1                 0x55U   ///< 帧头第 2 字节
 #define APP_PROTOCOL_VER                0x01U   ///< 视觉协议版本（V1.0）
-#define APP_PROTOCOL_VER_RC             0x02U   ///< 遥控协议版本（帧协议 V1.3 起）
+#define APP_PROTOCOL_VER_RC             0x03U   ///< 遥控协议版本（帧协议 V2.0 起）
 
 /* 帧类型 */
 #define APP_FRAME_TYPE_VISION_ROUTE     0x10U   ///< 视觉：号码牌选路
@@ -44,9 +44,9 @@
 #define APP_FRAME_LEN_VISION_ROUTE      10U     ///< 选路帧
 #define APP_FRAME_LEN_VISION_LIGHT       10U     ///< 灯色帧
 #define APP_FRAME_LEN_VISION_HB         8U      ///< 心跳帧（AA 55 01 12 02 state fps CRC）
-#define APP_FRAME_LEN_REMOTE            15U     ///< 遥控帧（V1.3：14→15，加回 seq）
-#define APP_FRAME_LEN_REMOTE_DATA       9U      ///< 数据段：vx/vy/btn_low/btn_high/mode/terrain/level/load/seq
-#define APP_FRAME_RC_CRC_SPAN           12U     ///< 遥控 CRC 覆盖偏移 2~13 共 12 字节
+#define APP_FRAME_LEN_REMOTE            16U     ///< 遥控帧（V2.0：16 字节，删 load、加右杆两轴）
+#define APP_FRAME_LEN_REMOTE_DATA       10U     ///< 数据段：vx/vy/vx2/vy2/btn_low/btn_high/mode/terrain/slot/seq
+#define APP_FRAME_RC_CRC_SPAN           13U     ///< 遥控 CRC 覆盖偏移 2~14 共 13 字节（V2.0）
 
 /* 视觉数据字段取值 */
 #define VISION_ROUTE_INVALID            0U      ///< route = 0 表示没看见
@@ -59,6 +59,12 @@
 #define VISION_CONF_MIN                 75U     ///< 置信度阈值（0-100，视觉C 确认）
 #define VISION_MSG_TTL_MS               200U    ///< 消息有效期（ms）
 #define VISION_HB_TIMEOUT_MS            3000U   ///< 心跳超时（ms）
+
+/* 心跳 state 位（视觉 V2.0 起启用高位，帧长仍是 2 字节） */
+#define VISION_STATE_ONLINE             0x01U   ///< bit0：视觉在跑
+#define VISION_STATE_FPS_VALID          0x02U   ///< bit1：fps 字段有效
+#define VISION_STATE_VERSION_SHIFT      2U      ///< bit2..4：软件主版本号
+#define VISION_STATE_VERSION_MASK       0x1CU   ///< 取版本用的掩码
 #define VISION_ERROR_FRAME_MAX          10U     ///< 连续错误帧上限，超过判链路异常
 
 /* ===================== 三、遥控参数（owner：电控B） ===================== */
@@ -69,24 +75,33 @@
 #define RC_ROT_FAST_PCT                 100     ///< 快速旋转输出（百分比）
 #define RC_ROT_SLOW_PCT                 40      ///< 精细旋转输出（百分比，数值待定）
 #define RC_RX_WARN_MS                   150U    ///< 丢帧告警阈值（ms）
-#define RC_RX_LOST_MS                   300U    ///< 判定链路丢失（ms）
+#define RC_RX_LOST_MS                   1200U   ///< 判定链路丢失（ms）；30Hz 下 300ms 太容易误判
 #define RC_SEQ_MISS_WARN                5U      ///< 单次 seq 跳变超过该值即记一次链路抖动
 #define RC_BTN_DEBOUNCE_MS              20U     ///< 按键消抖时间（ms）
 #define RC_STOP_RAMP_MS                 200U    ///< 摇杆归零/停车斜坡（ms）
 
 /* btn_low：动作键 + 旋转键（位定义） */
-#define RC_BTN_ARM_READY                0x01U   ///< A 伸臂准备（回收纳位→伸出）
-#define RC_BTN_ARM_PICK                 0x02U   ///< B 夹紧并抬起
-#define RC_BTN_ARM_HOME                 0x04U   ///< C 收回（丝印 C，收到收纳位）
-#define RC_BTN_ARM_PLACE                0x08U   ///< D 放置（丝印 D，下降+松开+后撤）
+#define RC_BTN_ARM_PREPARE              0x01U   ///< 夹取预备：任意态->安全位 → 伸臂态
+#define RC_BTN_ARM_STOW                 0x02U   ///< 收纳：任意态 → 收纳位
+#define RC_BTN_ARM_SAFE                 0x04U   ///< 安全位：任意态 → 垂直安全位
+#define RC_BTN_ARM_SLOT                 0x08U   ///< 槽位：移到位
 #define RC_BTN_ROT_FAST_LEFT            0x10U   ///< 快速左旋（按住）；调试模式：选关节 1（底座）
 #define RC_BTN_ROT_FAST_RIGHT           0x20U   ///< 快速右旋（按住）；调试模式：选关节 2（下臂）
 #define RC_BTN_ROT_SLOW_LEFT            0x40U   ///< 精细左旋（按住）；调试模式：选关节 3（上臂）
 #define RC_BTN_ROT_SLOW_RIGHT           0x80U   ///< 精细右旋（按住）；调试模式：选关节 4（夹爪）
 
-/* btn_high：仅 2 个功能键，其余 6 位预留 */
+/* btn_high：功能键 + 单控选择
+ *   bit0 精细 / bit1 急停 / bit2~4 单控 1~3 号 / bit5 退出单控
+ *   bit6 选下一个槽位 / bit7 快速松爪
+ *   4 号（夹爪）不单列：默认模式下由右杆左右控制 */
 #define RC_BTN_FINE_MODE                0x01U   ///< 精细/修正切换（即时生效）；调试模式：粗调/细调
 #define RC_BTN_ESTOP                    0x02U   ///< 急停（软件备份，硬件急停独立）
+#define RC_BTN_SINGLE_J1                0x04U   ///< 单控 1 号（底座）
+#define RC_BTN_SINGLE_J2                0x08U   ///< 单控 2 号（下臂）
+#define RC_BTN_SINGLE_J3                0x10U   ///< 单控 3 号（上臂）
+#define RC_BTN_SINGLE_EXIT              0x20U   ///< 退出单控，回到默认（高度 + 夹爪）
+#define RC_BTN_SLOT_NEXT                0x40U   ///< 选下一个槽位（只切换，不动作）
+#define RC_BTN_GRIP_OPEN                0x80U   ///< 快速松爪（夹具开到全开位）
 
 /* ===================== 自动流程（owner：电控B） ===================== */
 #define APP_AUTO_LAP_ENABLE             1       ///< 自动阶段是否绕圈：1=绕 / 0=不绕
@@ -101,13 +116,9 @@
 #define TERRAIN_ROAD_V                  0U      ///< 平路
 #define TERRAIN_BUMP_V                  1U      ///< 颠簸
 
-#define LOAD_EMPTY_V                    0U      ///< 空载
-#define LOAD_CARRY_V                    1U      ///< 携块
-
 /* ---- 数量：仅用于数组长度与边界检查，不对应任何取值 ---- */
 #define APP_MODE_NUM                    5U      ///< 模式数量
 #define TERRAIN_NUM                     2U      ///< 地形档数量（平路/颠簸；隧道=平地，不再单列）
-#define LEVEL_NUM                       5U      ///< 高度档数量（2026-11-23 改为 5 档）
 
 /* ===================== 五、舵机（owner：电控B，数值待机械B 标定） ===================== */
 #define SERVO_ID_BASE                   1U      ///< 底座旋转（单轴，机械B 串联顺序 1）
@@ -123,10 +134,32 @@
 #define ACT_TIME_HOME_MS                600U    ///< D 收回
 
 /* ===================== 七、互锁限速（owner：电控B 起草，电控A 确认；百分比） ===================== */
-#define CHASSIS_LIMIT_NORMAL_PCT        100U    ///< 收纳态行驶
-#define CHASSIS_LIMIT_ARM_OUT_PCT       50U     ///< 臂伸出时行驶
-#define CHASSIS_LIMIT_CARRY_PCT         70U     ///< 携块运输
-#define CHASSIS_LIMIT_ACTION_PCT        0U      ///< 抓放动作进行中：禁止行驶
+/* ---- 舵机上电行为（掉电保存在舵机里，每次开机由 App_Arm_Init 写入） ----
+ * 1 = 上电锁定到初始值（PCSR）：机械臂自动回到 1500，主控记账与实际一致，
+ *     便于标定；但机构不在 1500 时会硬顶堵转。
+ * 0 = 上电释力（PCSM）：上电后机械臂是松的，收到指令才动；但记账可能与实际不符。
+ */
+#define ARM_BOOT_TORQUE_ENABLE          1
+
+/* 上电回中位：APP 启动时主动让四个关节慢慢转到 1500（仅 ARM_BOOT_TORQUE_ENABLE=1 时执行）
+ * 目的：让主控记账的 1500 与舵机实际位置一致，便于标定。
+ * 单位 ms，越大越慢越安全。 */
+#define ARM_BOOT_MOVE_MS                2500U
+
+/* 上电初始化时每条舵机指令之间的间隔（ms）。众灵总线建议 ≥100，这里取 60 折中启动速度。 */
+#define ARM_BOOT_GAP_MS                 100U
+
+/* 主控比舵机启动快得多：上电后先等舵机自检完成，再发舵机指令。
+ * 舵机上电自检约 200~500 ms，等太短会丢指令（表现为"上电/复位不初始化"）。 */
+#define ARM_BOOT_SETTLE_MS              600U
+
+#define ARM_SLOT_AMOUNT                 2U      ///< 槽位数量（TODO：机械确定后改这里）；slot 取值 0 ~ ARM_SLOT_AMOUNT-1
+
+#define CHASSIS_LIMIT_STOW_PCT          100U    ///< 收纳位行驶
+#define CHASSIS_LIMIT_SAFE_PCT          70U     ///< 垂直安全位行驶（重心高，防侧倾）
+#define CHASSIS_LIMIT_EXTENDED_PCT      80U     ///< 伸臂态行驶（已知姿态，实测安全）
+#define CHASSIS_LIMIT_UNKNOWN_PCT       50U     ///< 姿态不明（上电中位 / 停在半路）
+#define CHASSIS_LIMIT_ACTION_PCT        0U      ///< 动作进行中：禁止行驶（当前由 drive_ok 关断）
 
 /* ===================== 八、调度与任务（owner：电控B） ===================== */
 #define APP_ROBOT_PERIOD_MS             10U     ///< 状态机/仲裁主环周期

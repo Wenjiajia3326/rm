@@ -14,6 +14,15 @@
 /** 前后目标量（-100~100，+ 为前） */
 static int8_t s_vx;
 
+/** 软件急停锁存：1 = 锁存中，期间忽略帧里的 mode 与全部操作 */
+
+
+/** 右杆上下：默认管高度，单控时管选中的关节 */
+static int8_t s_vx2;
+
+/** 右杆左右：默认管夹爪 */
+static int8_t s_vy2;
+
 /** 平移目标量（-100~100，+ 为左） */
 static int8_t s_vy;
 
@@ -56,6 +65,8 @@ static void App_Remote_StopMotion(void)
 {
     s_vx = 0;
     s_vy = 0;
+    s_vx2 = 0;
+    s_vy2 = 0;
     s_wz = 0;
 }
 
@@ -108,7 +119,7 @@ static void App_Remote_ApplyStick(int8_t vx_raw, int8_t vy_raw)
     }
 
     s_vx = vx;
-    s_vy = vy;
+    s_vy = (int8_t)(-vy);       /* 实测左右相反，取反（电控A 2026-12-08） */
 }
 
 /**
@@ -118,21 +129,24 @@ static void App_Remote_ApplyStick(int8_t vx_raw, int8_t vy_raw)
  */
 static void App_Remote_ApplyRotate(uint8_t btn_low)
 {
+    /* 旋转方向：实测"左旋/右旋"与车体实际相反，按实际给（电控A 2026-12-08）
+     *   左 → +wz
+     *   右 → -wz */
     if ((btn_low & RC_BTN_ROT_FAST_LEFT) != 0U)
-    {
-        s_wz = (int8_t)(-RC_ROT_FAST_PCT);
-    }
-    else if ((btn_low & RC_BTN_ROT_FAST_RIGHT) != 0U)
     {
         s_wz = (int8_t)RC_ROT_FAST_PCT;
     }
+    else if ((btn_low & RC_BTN_ROT_FAST_RIGHT) != 0U)
+    {
+        s_wz = (int8_t)(-RC_ROT_FAST_PCT);
+    }
     else if ((btn_low & RC_BTN_ROT_SLOW_LEFT) != 0U)
     {
-        s_wz = (int8_t)(-RC_ROT_SLOW_PCT);
+        s_wz = (int8_t)RC_ROT_SLOW_PCT;
     }
     else if ((btn_low & RC_BTN_ROT_SLOW_RIGHT) != 0U)
     {
-        s_wz = (int8_t)RC_ROT_SLOW_PCT;
+        s_wz = (int8_t)(-RC_ROT_SLOW_PCT);
     }
     else
     {
@@ -157,50 +171,50 @@ static void App_Remote_HandleFineKey(uint8_t pressed)
     LOG("fine mode -> %s\r\n", (s_fine_mode != 0U) ? "FINE" : "SNAP");
 }
 
+
 /**
- * @brief 处理急停键（按下沿触发）
+ * @brief 处理功能键：单控选择 / 选槽位 / 快速松爪（按下沿触发一次）
  * @param pressed 本帧新按下的高 8 键位图
  * @return 无
- * @note   这是软件备份：硬件急停是独立回路。收到后立刻停车并回初始模式。
+ * @note  比赛手动与机械臂调试都响应；调试模式只是把底盘禁掉
  */
-static void App_Remote_HandleEstop(uint8_t pressed)
+static void App_Remote_HandleFunctionKeys(uint8_t pressed)
 {
-    if ((pressed & RC_BTN_ESTOP) == 0U)
+    if ((App_Robot_GetMode() != APP_MODE_COMP_MANUAL_V) &&
+        (App_Robot_GetMode() != APP_MODE_ARM_DEBUG_V))
     {
         return;
     }
 
-    App_Remote_StopMotion();
-    App_Robot_ApplyMode(APP_MODE_INIT_V);
-    LOG("ESTOP (software)\r\n");
-}
-
-/**
- * @brief 调试模式下用旋转四键直选关节
- * @param pressed 本帧新按下的低 8 键位图
- * @return 无
- * @note   快左=底座 / 快右=下臂 / 精左=上臂 / 精右=夹爪
- */
-static void App_Remote_HandleArmDebugKeys(uint8_t pressed)
-{
-    if ((pressed & RC_BTN_ROT_FAST_LEFT) != 0U)
+    if ((pressed & RC_BTN_SLOT_NEXT) != 0U)
     {
-        App_Arm_Debug_Select(ARM_JOINT_BASE);
+        /* 只切槽位，不动作；按完再按 btn_low 的槽位键才会移过去 */
+        App_Arm_SelectNextSlot();
     }
 
-    if ((pressed & RC_BTN_ROT_FAST_RIGHT) != 0U)
+    if ((pressed & RC_BTN_GRIP_OPEN) != 0U)
     {
-        App_Arm_Debug_Select(ARM_JOINT_ARM1);
+        App_Arm_Set_Action(ARM_ACT_GRIP_OPEN);
     }
 
-    if ((pressed & RC_BTN_ROT_SLOW_LEFT) != 0U)
+    if ((pressed & RC_BTN_SINGLE_J1) != 0U)
     {
-        App_Arm_Debug_Select(ARM_JOINT_ARM2);
+        App_Arm_SelectSingleJoint(ARM_JOINT_BASE);
     }
 
-    if ((pressed & RC_BTN_ROT_SLOW_RIGHT) != 0U)
+    if ((pressed & RC_BTN_SINGLE_J2) != 0U)
     {
-        App_Arm_Debug_Select(ARM_JOINT_GRIP);
+        App_Arm_SelectSingleJoint(ARM_JOINT_ARM1);
+    }
+
+    if ((pressed & RC_BTN_SINGLE_J3) != 0U)
+    {
+        App_Arm_SelectSingleJoint(ARM_JOINT_ARM2);
+    }
+
+    if ((pressed & RC_BTN_SINGLE_EXIT) != 0U)
+    {
+        App_Arm_ClearSingleJoint();
     }
 }
 
@@ -219,24 +233,24 @@ static void App_Remote_HandleArmKeys(uint8_t pressed)
         return;
     }
 
-    if ((pressed & RC_BTN_ARM_READY) != 0U)
+    if ((pressed & RC_BTN_ARM_PREPARE) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_READY);
+        App_Arm_Set_Action(ARM_ACT_PREPARE);
     }
 
-    if ((pressed & RC_BTN_ARM_PICK) != 0U)
+    if ((pressed & RC_BTN_ARM_STOW) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_PICK);
+        App_Arm_Set_Action(ARM_ACT_STOW);
     }
 
-    if ((pressed & RC_BTN_ARM_PLACE) != 0U)
+    if ((pressed & RC_BTN_ARM_SAFE) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_PLACE);
+        App_Arm_Set_Action(ARM_ACT_SAFE);
     }
 
-    if ((pressed & RC_BTN_ARM_HOME) != 0U)
+    if ((pressed & RC_BTN_ARM_SLOT) != 0U)
     {
-        App_Arm_Set_Action(ARM_ACT_HOME);
+        App_Arm_Set_Action(ARM_ACT_SLOT);       /* 只负责移到当前槽位，选槽位见 bit6 */
     }
 }
 
@@ -250,17 +264,23 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
     uint8_t pressed_low;
     uint8_t pressed_high;
 
-    /* 状态字段：直接应用（值不变也无害） */
-    App_Robot_ApplyMode(data->mode);
-    App_Robot_SetLevel(data->level);
-    /* 自动阶段载荷由流程维护：开局携块，放置完成后自动置空载 */
-    if (App_Robot_GetMode() != APP_MODE_COMP_AUTO_V)
+    /* 急停：按下沿只卸力（机械臂 PDST），不改模式、不锁存。
+     * 模式下按键/微调照常可用，人可以用手把臂摆到安全位后继续。 */
+    if (((data->btn_high & RC_BTN_ESTOP) != 0U) &&
+        ((s_prev_btn_high & RC_BTN_ESTOP) == 0U))
     {
-        App_Robot_SetLoad(data->load);
+        App_Remote_StopMotion();
+        App_Arm_Release();
+        LOG("ESTOP: 卸力（模式保持）\r\n");
     }
 
+    /* 状态字段：直接应用（值不变也无害） */
+    App_Robot_ApplyMode(data->mode);
+    App_Robot_SetSlot(data->slot);
     /* 摇杆与旋转 */
     App_Remote_ApplyStick(data->vx, data->vy);
+    s_vx2 = data->vx2;                  /* 右杆上下 */
+    s_vy2 = data->vy2;                  /* 右杆左右 */
     App_Remote_ApplyRotate(data->btn_low);
 
     /* 按键边沿：本帧按下且上一帧没按 */
@@ -268,12 +288,7 @@ static void App_Remote_HandleFrame(const RemoteData_t *data)
     pressed_high = (uint8_t)(data->btn_high & (uint8_t)(~s_prev_btn_high));
 
     App_Remote_HandleFineKey(pressed_high);
-    App_Remote_HandleEstop(pressed_high);
-
-    if (App_Robot_GetMode() == APP_MODE_ARM_DEBUG_V)
-    {
-        App_Remote_HandleArmDebugKeys(pressed_low);
-    }
+    App_Remote_HandleFunctionKeys(pressed_high);
 
     App_Remote_HandleArmKeys(pressed_low);
 
@@ -349,10 +364,22 @@ void App_Remote_Update(void)
 
     App_Remote_CheckLink();
 
-    if (App_Robot_GetMode() == APP_MODE_ARM_DEBUG_V)
+    /* 手轮：比赛手动 + 机械臂调试都能用（调试模式只是把底盘禁掉） */
+    if ((App_Robot_GetMode() == APP_MODE_COMP_MANUAL_V) ||
+        (App_Robot_GetMode() == APP_MODE_ARM_DEBUG_V))
     {
-        App_Arm_Debug_Pulse_Update(s_vx, s_fine_mode);
+        App_Arm_Stick_Update(s_vx2, s_vy2, s_fine_mode);
     }
+}
+
+int8_t App_Remote_GetVx2(void)
+{
+    return s_vx2;
+}
+
+int8_t App_Remote_GetVy2(void)
+{
+    return s_vy2;
 }
 
 int8_t App_Remote_GetVx(void)

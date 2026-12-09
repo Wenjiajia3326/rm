@@ -39,6 +39,21 @@ void App_Remote_Update(void);
 int8_t App_Remote_GetVx(void);
 
 /**
+ * @brief 取右杆前后量（手轮）
+ * @param  无
+ * @return -100~100，+ 为向前推
+ * @note  这根杆管高度还是夹爪由按键决定，见《机械臂控制方案 V1.0》
+ */
+int8_t App_Remote_GetVx2(void);
+
+/**
+ * @brief 取右杆左右量（默认模式的夹爪）
+ * @param  无
+ * @return -100~100，+ 为向右
+ */
+int8_t App_Remote_GetVy2(void);
+
+/**
  * @brief 取当前平移目标量
  * @return -100~100，+ 为左
  */
