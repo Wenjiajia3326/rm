@@ -1,3 +1,4 @@
+param([ValidateSet('Red','Blue')][string]$Side = 'Red')
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $gcc = 'D:\msys64\mingw64\bin\gcc.exe'
@@ -7,6 +8,7 @@ try
 {
     $flags = @('-std=c11', '-Wall', '-Wextra', '-Werror', '-ffunction-sections', '-fdata-sections',
         "-I$projectRoot\application", "-I$projectRoot\components", "-I$projectRoot\bsp")
+    $flags += "-DCHASSIS_TRIAL_BLUE_SIDE=$([int]($Side -eq 'Blue'))"
     $testCases = @(
         @{ Name = 'line_task_flow'; Sources = @((Join-Path $PSScriptRoot 'test_line_task_flow.c'),
             (Join-Path $projectRoot 'application\app_lap_trial.c'),
@@ -15,7 +17,9 @@ try
             (Join-Path $projectRoot 'application\app_lap_trial.c'),
             (Join-Path $projectRoot 'application\app_line_merge.c'),
             (Join-Path $projectRoot 'components\line.c'),
-            (Join-Path $projectRoot 'components\line_follow.c')) }
+            (Join-Path $projectRoot 'components\line_follow.c')) },
+        @{ Name = 'line_route_start'; Sources = @((Join-Path $PSScriptRoot 'test_line_route_start.c'),
+            (Join-Path $projectRoot 'application\app_line_route.c')) }
     )
     foreach ($testCase in $testCases)
     {
