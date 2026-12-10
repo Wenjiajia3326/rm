@@ -101,6 +101,13 @@ static void App_Vision_HandleLight(const VisionFrame_t *frame, uint32_t now)
         return;
     }
 
+    /* 只在灯色跳变时打一行：0x11 是 20 Hz，逐帧打会把串口塞满 */
+    if (s_light != frame->vision_light)
+    {
+        LOG("vision light -> %u (conf=%u)\r\n",
+            (unsigned int)frame->vision_light, (unsigned int)frame->vision_conf);
+    }
+
     s_light = frame->vision_light;
     s_light_tick = now;
 
