@@ -42,7 +42,7 @@
             ]
         },
         {
-            "label": "Build V346 Route 1",
+            "label": "Build Vision Red",
             "type": "process",
             "command": "powershell",
             "args": [
@@ -51,8 +51,8 @@
                 "Bypass",
                 "-File",
                 "${workspaceFolder}/tests/auto_flow/build_routes.ps1",
-                "-Route",
-                "1"
+                "-Side",
+                "Red"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
@@ -62,7 +62,7 @@
             ]
         },
         {
-            "label": "Build V346 Route 2",
+            "label": "Build Vision Blue",
             "type": "process",
             "command": "powershell",
             "args": [
@@ -71,28 +71,8 @@
                 "Bypass",
                 "-File",
                 "${workspaceFolder}/tests/auto_flow/build_routes.ps1",
-                "-Route",
-                "2"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "problemMatcher": [
-                "$gcc"
-            ]
-        },
-        {
-            "label": "Build V346 Route 3",
-            "type": "process",
-            "command": "powershell",
-            "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/tests/auto_flow/build_routes.ps1",
-                "-Route",
-                "3"
+                "-Side",
+                "Blue"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"

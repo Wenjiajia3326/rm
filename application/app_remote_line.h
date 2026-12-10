@@ -15,6 +15,12 @@ void App_Remote_Line_SetCurveMerge(uint8_t enabled);//设置曲线/折线汇合�
 void App_Remote_Line_SetWideCrossing(uint8_t enabled);//宽黑处理
 void App_Remote_Line_SetSecondSegment(uint8_t enabled,float progress_m);
 void App_Remote_Line_SetJunction(int8_t side, uint8_t mode);
+/// @brief 启用起步分叉选线；side 为 +左、-右、0直行。
+void App_Remote_Line_SetRouteStart(int8_t side, uint8_t enabled);
+/// @brief 查询分叉动作是否已重新接上单条中线。
+uint8_t App_Remote_Line_GetRouteStartDone(void);
+/// @brief 查询起点全黑分叉标记是否已触发。
+uint8_t App_Remote_Line_GetRouteMarkerSeen(void);
 
 // 遥控循迹试车入口：返回本周期是否允许底盘输出；不直接操作电机。
 // 离开模式1才清除失败锁存；失联或互锁禁止出力时立即锁存停车。

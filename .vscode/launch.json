@@ -2,13 +2,13 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "V3.4.6 路线1 折线（钝角）烧录测试",
+            "name": "红方视觉选路（遥控启动）",
             "type": "cortex-debug",
             "request": "launch",
             "cwd": "${workspaceFolder}",
             "servertype": "openocd",
             "serverpath": "D:/jiajiawen/openocd-v0.12.0-i686-w64-mingw32/bin/openocd.exe",
-            "executable": "${workspaceFolder}/build/Debug/v346_route1.elf",
+            "executable": "${workspaceFolder}/build/Debug/vision_red.elf",
             "device": "STM32F103RCTx",
             "configFiles": [
                 "interface/stlink.cfg",
@@ -24,16 +24,16 @@
             "showDevDebugOutput": "raw",
             "armToolchainPath": "C:/Users/jiajiawen/AppData/Local/stm32cube/bundles/gnu-tools-for-stm32/14.3.1+st.2/bin",
             "gdbPath": "C:/Users/jiajiawen/AppData/Local/stm32cube/bundles/gnu-gdb-for-stm32/14.3.1+st.2/bin/arm-none-eabi-gdb.exe",
-            "preLaunchTask": "Build V346 Route 1"
+            "preLaunchTask": "Build Vision Red"
         },
         {
-            "name": "V3.4.6 路线2 直角烧录测试",
+            "name": "蓝方视觉选路（遥控启动）",
             "type": "cortex-debug",
             "request": "launch",
             "cwd": "${workspaceFolder}",
             "servertype": "openocd",
             "serverpath": "D:/jiajiawen/openocd-v0.12.0-i686-w64-mingw32/bin/openocd.exe",
-            "executable": "${workspaceFolder}/build/Debug/v346_route2.elf",
+            "executable": "${workspaceFolder}/build/Debug/vision_blue.elf",
             "device": "STM32F103RCTx",
             "configFiles": [
                 "interface/stlink.cfg",
@@ -49,32 +49,7 @@
             "showDevDebugOutput": "raw",
             "armToolchainPath": "C:/Users/jiajiawen/AppData/Local/stm32cube/bundles/gnu-tools-for-stm32/14.3.1+st.2/bin",
             "gdbPath": "C:/Users/jiajiawen/AppData/Local/stm32cube/bundles/gnu-gdb-for-stm32/14.3.1+st.2/bin/arm-none-eabi-gdb.exe",
-            "preLaunchTask": "Build V346 Route 2"
-        },
-        {
-            "name": "V3.4.6 路线3 曲线烧录测试",
-            "type": "cortex-debug",
-            "request": "launch",
-            "cwd": "${workspaceFolder}",
-            "servertype": "openocd",
-            "serverpath": "D:/jiajiawen/openocd-v0.12.0-i686-w64-mingw32/bin/openocd.exe",
-            "executable": "${workspaceFolder}/build/Debug/v346_route3.elf",
-            "device": "STM32F103RCTx",
-            "configFiles": [
-                "interface/stlink.cfg",
-                "target/stm32f1x.cfg"
-            ],
-            "searchDir": [
-                "D:/jiajiawen/openocd-v0.12.0-i686-w64-mingw32/share/openocd/scripts"
-            ],
-            "openOCDLaunchCommands": [
-                "adapter speed 1000"
-            ],
-            "runToEntryPoint": "main",
-            "showDevDebugOutput": "raw",
-            "armToolchainPath": "C:/Users/jiajiawen/AppData/Local/stm32cube/bundles/gnu-tools-for-stm32/14.3.1+st.2/bin",
-            "gdbPath": "C:/Users/jiajiawen/AppData/Local/stm32cube/bundles/gnu-gdb-for-stm32/14.3.1+st.2/bin/arm-none-eabi-gdb.exe",
-            "preLaunchTask": "Build V346 Route 3"
+            "preLaunchTask": "Build Vision Blue"
         },
         {
             "name": "V3.3.5 曲线路线3 前馈关闭回退",

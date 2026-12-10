@@ -32,8 +32,7 @@ AppLineTunnelResult App_Line_Tunnel_Update(const LinePattern *pattern,
         return result;
     }
 
-    if (CHASSIS_SECOND_END_ENABLE && !gap_active &&
-        progress_m >= CHASSIS_SECOND_END_M && pattern->black_count) {
+    if (gap_done && pattern->black_count == LINE_SENSOR_COUNT) {
         segment_done = 1U;
         result.handled = 1U;
         return result;

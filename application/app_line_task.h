@@ -16,7 +16,7 @@ enum {
     LINE_FLOW_STAGE_SECOND = 6U,
     LINE_FLOW_STAGE_DONE = 7U
 };
-/// @brief 烧录路线编号。
+/// @brief 视觉数字对应的路线编号。
 enum {
     LINE_ROUTE_FOLD_LINE = 1U,
     LINE_ROUTE_RIGHT_ANGLE = 2U,
@@ -26,7 +26,8 @@ typedef struct {
     float total_m, follow_m, search_m, candidate_m; // 总里程、循迹里程、搜索里程、首次候选位置，米。
     uint32_t ticks;               // 已处理的循迹采样周期数。
     uint16_t head, count;          // 环形日志写入位置和有效记录数。
-    uint8_t stage, route, candidate_count; // 当前阶段、烧录路线编号、候选确认计数。
+    uint8_t stage, route, candidate_count; // 当前阶段、视觉路线编号、候选确认计数。
+    uint8_t route_start_done;      // 起步分叉动作是否已经接回普通循迹。
     float pass_m, pass_s, turn_m, second_m; // 汇合通过里程/时间、接线里程、第二段里程。
     uint8_t seen_black, center_count; // 是否见过全黑、接线后居中确认次数。
     int8_t curve_entry_side, curve_exit_side; // 预期汇合侧、已触发接线侧。
