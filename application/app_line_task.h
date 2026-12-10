@@ -16,6 +16,12 @@ enum {
     LINE_FLOW_STAGE_SECOND = 6U,
     LINE_FLOW_STAGE_DONE = 7U
 };
+/// @brief 烧录路线编号。
+enum {
+    LINE_ROUTE_FOLD_LINE = 1U,
+    LINE_ROUTE_RIGHT_ANGLE = 2U,
+    LINE_ROUTE_CURVE = 3U
+};
 typedef struct {
     float total_m, follow_m, search_m, candidate_m; // 总里程、循迹里程、搜索里程、首次候选位置，米。
     uint32_t ticks;               // 已处理的循迹采样周期数。
@@ -55,8 +61,8 @@ typedef struct {
     float vx, wz, approach_m, pass_m, pass_s; // 目标速度、圆环接近里程、汇合通过里程和时间。
 } LineHandoffDiagnostic;
 extern volatile LineHandoffDiagnostic line_handoff_diag;
-// 自动循迹统一周期入口，先更新路线阶段，再执行控制，最后确认阶段结果。
+/// @brief 自动循迹周期入口：更新阶段、执行控制并确认阶段结果。
 uint8_t App_Line_Task_Run(uint8_t active, uint8_t permitted, float dt_s);
-// 自动模式进入时清除上次流程和循迹状态；不启动电机。
+/// @brief 自动模式进入时清除上次流程状态，不启动电机。
 void App_Line_Task_Init(void);
 #endif

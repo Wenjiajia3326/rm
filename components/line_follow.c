@@ -1,6 +1,14 @@
 #include "line_follow.h"
 #include <math.h>
 
+enum {
+    LINE_PATTERN_ALTERNATING = 0x15U,
+    LINE_RECOVERY_UNCLEAR_STOP = 10U,
+    LINE_RECOVERY_LOST_STOP = 11U,
+    LINE_RECOVERY_WHITE_STOP = 12U,
+    LINE_RECOVERY_BLACK_STOP = 13U
+};
+
 void Line_Track_Reset(LineTrackState *state, const LineTrackConfig *config)
 {
     *state = (LineTrackState){0};
@@ -44,37 +52,37 @@ void Line_Track_SetCorrection(ChassisSpeed *target, float correction)
     target->wz = correction;
 }
 
-// 有线时按当前偏差纠偏，并维护转弯保护与居中确认。
-uint8_t Line_Track_Update(LineTrackState *state, const LineTrackConfig *config,
-    const LineInput *input, const LinePattern *pattern, float offset, float sample_dt,
-    const LineTrackOptions *options, ChassisSpeed *target, uint8_t permitted)
+// 更新转向记忆；返回1表示当前图案已被保护逻辑接管。
+static uint8_t Update_Turn_Memory(LineTrackState *state, const LineTrackConfig *config,
+    const LineInput *input, const LinePattern *pattern, float *offset,
+    float sample_dt, const LineTrackOptions *options, ChassisSpeed *target,
+    uint8_t permitted, uint8_t *result)
 {
-    state->updated = 0U;
     if (options->allow_turn_memory && state->split_turn_active && pattern->group_count > 1U) {
         float group_offset;
-        if (Select_Turn_Group(input, state->turn_offset, &group_offset)) offset = group_offset;
+        if (Select_Turn_Group(input, state->turn_offset, &group_offset))
+            *offset = group_offset;
     }
 
-    // 连续侧偏多点建立转弯意图；一次中间见线只调整速度，不清掉方向。
-    if (options->allow_turn_memory && !state->split_turn_active && pattern->group_count == 1U && pattern->black_count >= 3U &&
-        fabsf(offset) >= config->memory_min_mm) {
+    if (options->allow_turn_memory && !state->split_turn_active &&
+        pattern->group_count == 1U && pattern->black_count >= 3U &&
+        fabsf(*offset) >= config->memory_min_mm) {
         state->split_turn_active = 1U;
         state->split_turn_age = 0.0f;
         state->reverse_count = state->turn_center_count = 0U;
-        state->turn_offset = offset;
-        state->turn_correction = Line_Calc_Turn(offset, config->kp,
-                                         config->max_turn_rps);
+        state->turn_offset = *offset;
+        state->turn_correction = Line_Calc_Turn(*offset, config->kp, config->max_turn_rps);
     }
 
-    // 两端同时见黑、中间全白不是居中；不能把+43和-43平均成零转向。
     const uint8_t split_edges =
         (pattern->left_black && pattern->right_black && pattern->middle_count == 0U) ||
         (!pattern->left_black && !pattern->right_black && input->black[1] &&
-         !input->black[2] && input->black[3]); // 10001与01010都不能用零均值代表居中。
+         !input->black[2] && input->black[3]);
     if (split_edges && !options->group_selected) {
         state->turn_center_count = 0U;
-        state->reverse_count = 0U; // 反侧必须连续出现，10001会打断确认。
-        if (!state->split_turn_active && state->valid_age <= 2.0f * config->period_s + 0.000001f &&
+        state->reverse_count = 0U;
+        if (!state->split_turn_active &&
+            state->valid_age <= 2.0f * config->period_s + 0.000001f &&
             fabsf(state->last_offset) >= config->memory_min_mm) {
             state->split_turn_active = 1U;
             state->split_turn_age = 0.0f;
@@ -87,22 +95,25 @@ uint8_t Line_Track_Update(LineTrackState *state, const LineTrackConfig *config,
         state->lost_time += sample_dt;
         if (state->unclear_time >= config->unclear_timeout_s ||
             state->lost_time >= config->recovery_timeout_s) {
-            state->stop_reason=10U; state->failed = 1U;
+            state->stop_reason = LINE_RECOVERY_UNCLEAR_STOP;
+            state->failed = 1U;
         }
-        // 暂停前进目标，保留近期转向和丢线记忆；过期或无历史则等待停车。
-        if (state->split_turn_active && !state->failed) Line_Track_SetCorrection(target, state->turn_correction);
-        return state->failed ? 0U : permitted;
+        if (state->split_turn_active && !state->failed)
+            Line_Track_SetCorrection(target, state->turn_correction);
+        *result = state->failed ? 0U : permitted;
+        return 1U;
     }
+
     if (state->split_turn_active) {
-        const uint8_t opposite = offset * state->turn_offset < 0.0f &&
-            fabsf(offset) >= config->memory_min_mm;
-        // 分叉或多点突变后过滤短暂反侧单点；连续3拍即接受，避免锁死旧方向。
+        const uint8_t opposite = *offset * state->turn_offset < 0.0f &&
+            fabsf(*offset) >= config->memory_min_mm;
         if (opposite && pattern->black_count == 1U) {
             state->turn_center_count = 0U;
             if (++state->reverse_count < 3U) {
                 state->stable_count = state->center_confirmed = state->pd.valid = 0U;
                 Line_Track_SetCorrection(target, state->turn_correction);
-                return permitted;
+                *result = permitted;
+                return 1U;
             }
             state->split_turn_active = state->reverse_count = 0U;
         } else {
@@ -113,24 +124,18 @@ uint8_t Line_Track_Update(LineTrackState *state, const LineTrackConfig *config,
                 if (++state->turn_center_count >= 3U) state->split_turn_active = 0U;
             } else {
                 state->turn_center_count = 0U;
-                if (opposite) state->split_turn_active = 0U; // 明确反侧多点直接接管。
+                if (opposite) state->split_turn_active = 0U;
             }
         }
     }
+    return 0U;
+}
 
-    state->searching = 0U;
-    // 偏差保留毫米单位；滤波时间常数为0时直接使用测量值。
-    state->last_offset = offset;
-    if (fabsf(offset) >= config->memory_min_mm)
-        state->search_side = offset > 0.0f ? 1 : -1;
-    state->valid_age = 0.0f;
-
-    state->lost_time = 0.0f;
-    state->white_time = state->unclear_time = 0.0f;
-
-    const float demand = Line_Follow_CalculateTurn(
-        &state->pd, offset, sample_dt, &config->pd);
-    const float correction_limit = config->max_turn_rps;
+// 根据图案稳定度选择循迹前进速度。
+static void Update_Follow_Speed(LineTrackState *state, const LineTrackConfig *config,
+    const LineInput *input, const LinePattern *pattern, float offset, float demand,
+    const LineTrackOptions *options, ChassisSpeed *target)
+{
     const uint8_t center_single = input->black[1] == 0U && input->black[2] != 0U &&
                                   input->black[3] == 0U;
     const uint8_t center_pair_left = input->black[1] != 0U && input->black[2] != 0U &&
@@ -140,14 +145,13 @@ uint8_t Line_Track_Update(LineTrackState *state, const LineTrackConfig *config,
     const uint8_t center_candidate = pattern->left_black == 0U &&
         pattern->right_black == 0U && pattern->group_count == 1U &&
         (center_single || center_pair_left || center_pair_right) &&
-        fabsf(offset) <= 8.0f &&
-        fabsf(demand) <= config->turn_threshold_rps;
+        fabsf(offset) <= 8.0f && fabsf(demand) <= config->turn_threshold_rps;
     const uint8_t pattern_bits = (uint8_t)(input->black[0] |
         (input->black[1] << 1U) | (input->black[2] << 2U) |
         (input->black[3] << 3U) | (input->black[4] << 4U));
-    const uint8_t confidence_pattern = pattern_bits == 0x15U; // 01010已由转向历史分支处理。
-    const uint8_t center_hold = !options->group_selected && state->center_confirmed && confidence_pattern &&
-        state->center_pattern_age <= config->center_confidence_hold_s;
+    const uint8_t confidence_pattern = pattern_bits == LINE_PATTERN_ALTERNATING;
+    const uint8_t center_hold = !options->group_selected && state->center_confirmed &&
+        confidence_pattern && state->center_pattern_age <= config->center_confidence_hold_s;
     target->vx = config->slow_mps;
     if (pattern->left_black || pattern->right_black) {
         target->vx = config->edge_mps;
@@ -170,6 +174,34 @@ uint8_t Line_Track_Update(LineTrackState *state, const LineTrackConfig *config,
         state->center_confirmed = 0U;
     }
     target->vx *= options->speed_scale;
+}
+
+// 有线时按当前偏差纠偏，并维护转弯保护与居中确认。
+uint8_t Line_Track_Update(LineTrackState *state, const LineTrackConfig *config,
+    const LineInput *input, const LinePattern *pattern, float offset, float sample_dt,
+    const LineTrackOptions *options, ChassisSpeed *target, uint8_t permitted)
+{
+    state->updated = 0U;
+    uint8_t handled_result;
+    if (Update_Turn_Memory(state, config, input, pattern, &offset, sample_dt,
+            options, target, permitted, &handled_result))
+        return handled_result;
+
+    state->searching = 0U;
+    // 偏差保留毫米单位；滤波时间常数为0时直接使用测量值。
+    state->last_offset = offset;
+    if (fabsf(offset) >= config->memory_min_mm)
+        state->search_side = offset > 0.0f ? 1 : -1;
+    state->valid_age = 0.0f;
+
+    state->lost_time = 0.0f;
+    state->white_time = state->unclear_time = 0.0f;
+
+    const float demand = Line_Follow_CalculateTurn(
+        &state->pd, offset, sample_dt, &config->pd);
+    const float correction_limit = config->max_turn_rps;
+    Update_Follow_Speed(state, config, input, pattern, offset, demand,
+                        options, target);
     state->last_correction = fmaxf(-correction_limit, fminf(demand, correction_limit));
 
     Line_Track_SetCorrection(target, state->last_correction);
@@ -190,7 +222,7 @@ uint8_t Line_Track_Recover(LineTrackState *state, const LineTrackConfig *config,
     state->pd.valid = state->stable_count = 0U;
     state->lost_time += sample_dt;
     if (state->lost_time + 0.000001f >= config->recovery_timeout_s) {
-        state->stop_reason = 11U;
+        state->stop_reason = LINE_RECOVERY_LOST_STOP;
         state->failed = 1U;
         return 0U;
     }
@@ -207,7 +239,7 @@ uint8_t Line_Track_Recover(LineTrackState *state, const LineTrackConfig *config,
         }
         state->white_time += sample_dt;
         if (state->white_time + 0.000001f >= config->search_timeout_s) {
-            state->stop_reason = 12U;
+            state->stop_reason = LINE_RECOVERY_WHITE_STOP;
             state->failed = 1U;
             return 0U;
         }
@@ -228,7 +260,7 @@ uint8_t Line_Track_Recover(LineTrackState *state, const LineTrackConfig *config,
         state->white_time = 0.0f;
         state->unclear_time += sample_dt;
         if (state->unclear_time + 0.000001f >= config->unclear_timeout_s) {
-            state->stop_reason = 13U;
+            state->stop_reason = LINE_RECOVERY_BLACK_STOP;
             state->failed = 1U;
             return 0U;
         }
