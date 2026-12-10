@@ -1,5 +1,61 @@
 #include "line.h"
 #include <stddef.h>
+#include <math.h>
+
+void Line_Follow_Reset(LineFollowState *state)
+{
+    if (state == NULL) return;
+    *state = (LineFollowState){0};
+}
+
+float Line_Follow_CalculateTurn(LineFollowState *state, float offset_mm,
+                                float dt_s, const LineFollowConfig *config)
+{
+    if (state == NULL || config == NULL || !isfinite(offset_mm) ||
+        !isfinite(dt_s) || dt_s <= 0.0f)
+        return 0.0f;
+
+    const uint8_t was_valid = state->valid;
+    if (!was_valid) {
+        state->filtered_offset_mm = offset_mm;
+        state->filtered_derivative = 0.0f;
+    } else {
+        const float offset_alpha = dt_s / (config->offset_filter_tau_s + dt_s);
+        state->filtered_offset_mm += offset_alpha *
+            (offset_mm - state->filtered_offset_mm);//新滤波值 = 旧滤波值 + alpha × (当前偏差 - 旧滤波值)
+    }
+
+    const float error = state->filtered_offset_mm;
+    float derivative_contribution = 0.0f;
+    if (was_valid) {
+        const float raw_derivative = (error - state->last_error_mm) / dt_s;
+        const float derivative_alpha = dt_s /
+            (config->derivative_filter_tau_s + dt_s);
+        state->filtered_derivative += derivative_alpha *
+            (raw_derivative - state->filtered_derivative);
+        derivative_contribution = fmaxf(-config->derivative_limit,
+            fminf(config->kd * state->filtered_derivative,
+                  config->derivative_limit));// 限制导数贡献在最大值范围内
+    }
+    state->last_error_mm = error;
+    state->valid = 1U;// 标记为有效，下一周期可计算导数。
+
+    const float demand = error * config->kp + derivative_contribution;
+    return fmaxf(-config->max_turn_rps,
+                 fminf(demand, config->max_turn_rps));// 限制转速在最大值范围内
+}
+
+uint8_t Line_Calc_Five_Offset(const LineInput *input, float *offset)
+{
+    static const float position[5] = {43.0f, 15.0f, 0.0f, -15.0f, -43.0f};
+    LinePattern pattern;
+    if (offset == NULL || !Line_Analyze(input, &pattern) || pattern.black_count == 0U)
+        return 0U;
+    float sum = 0.0f;
+    for (uint8_t i = 0U; i < 5U; ++i) sum += position[i] * input->black[i];
+    *offset = sum / pattern.black_count;
+    return 1U;
+}
 
 uint8_t Line_Analyze(const LineInput *input, LinePattern *pattern)
 {

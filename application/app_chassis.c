@@ -1,36 +1,11 @@
-// 底盘状态机：管理任务、交接和停车，调度运动控制与硬件读写。
+// 底盘运动控制：管理受控停车、编码器反馈和硬件输出。
 #include "app_chassis.h"
 #include "app_chassis_io.h"
 #include "app_chassis_control.h"
 #include <stddef.h>
 #include "app_config.h"
 #include <math.h>
-#include "app_line.h"
-#include "app_line_task.h"
-#include "app_lap.h"
-#include "app_tunnel.h"
-
-/// @brief 底盘内部的自动任务类型。
-typedef enum
-{
-    CHASSIS_TASK_NONE = 0, ///< 没有自动任务。
-    CHASSIS_TASK_LINE1,    ///< 第一段循迹。
-    CHASSIS_TASK_LAP,      ///< 绕圈。
-    CHASSIS_TASK_TUNNEL,   ///< 通过隧道。
-    CHASSIS_TASK_LINE2     ///< 第二段循迹。
-} ChassisTask;
-// 记住当前自动任务，下一控制周期继续使用。
-static ChassisTask chassis_task = CHASSIS_TASK_NONE;
-// 到达交接点后仍继续行驶，只允许切换到约定的后续任务。
-static uint8_t chassis_boundary = 0U;  // 是否到达允许连续交接的位置；为一不等于已经停稳。
-static uint8_t chassis_finish_pending = 0U;  // 是否等待正常停车完成；取消任务时清零，避免误报正常完成。
 static float chassis_stop_time = 0.0f;  // 连续满足停稳条件的累计时间，单位秒；条件中断就清零。
-static uint8_t chassis_stop_auto = 0U;  // 本次停车是否源于自动任务；用于继续检查自动运动开关。
-static uint8_t chassis_light = 0U;  // 电控乙最近提交的灯色编号。
-static uint8_t chassis_light_valid = 0U;  // 灯色是否对下一次周期执行有效；每次周期执行都会清零。
-
-// 1表示本次任务正常完成；0表示尚未完成，取消任务不能置1。
-static uint8_t chassis_task_done = 0U;
 
 // 当前底盘状态，由本模块管理，其他模块通过查询函数读取。
 static ChassisStatus chassis_status = CHASSIS_STATUS_NOT_READY;
@@ -67,28 +42,14 @@ void App_Chassis_Init(void)
     // 软件状态被重新初始化后，须重新完成启动流程。
     chassis_status = CHASSIS_STATUS_NOT_READY;
 
-    // 重新初始化后，不继续执行之前的自动任务。
-    chassis_task = CHASSIS_TASK_NONE;
-    chassis_boundary = 0U;
-    chassis_finish_pending = 0U;
     chassis_stop_time = 0.0f;
-    chassis_stop_auto = 0U;
-    chassis_light = 0U;
-    chassis_light_valid = 0U;
-    App_Line_Task_Reset();
-    App_Lap_Reset();
-    App_Tunnel_Reset();
-    chassis_task_done = 0U;
-
-    // 初始化或接收新任务时，清除上一次的计数与确认标记。
-    App_Line_Reset();
 
     Chassis_Control_Init();
 }
 
 uint8_t App_Chassis_SetTarget(const ChassisSpeed *target)
 {
-    // 空闲或自动任务正常完成后，可接收手动目标；保留完成结果。
+    // 空闲状态可接收手动目标。
     if (chassis_status != CHASSIS_STATUS_IDLE &&
         chassis_status != CHASSIS_STATUS_DONE)
     {
@@ -112,86 +73,9 @@ uint8_t App_Chassis_SetTarget(const ChassisSpeed *target)
     Chassis_Control_SetTarget(*target);
     return 1;
 }
-// 清除各任务进度和交接记录；四轮比例积分控制与编码器采样仍由底盘控制流程管理。
-static void App_Chassis_Reset_Task(void)
-{
-    App_Line_Task_Reset();
-    App_Lap_Reset();
-    App_Tunnel_Reset();
-    chassis_boundary = 0U;
-    chassis_task_done = 0U;
-    chassis_finish_pending = 0U;
-    chassis_stop_time = 0.0f;
-    chassis_light_valid = 0U;
-}
-
-// 统一接收阶段启动请求：检查路线和当前状态；接受返回一，拒绝返回零，允许的连续交接保留速度。
-static uint8_t App_Chassis_Start_Task(ChassisTask task, uint8_t route)
-{
-    // 是否允许从当前任务连续交接到指定任务；为一时保留当前速度目标。
-    uint8_t handoff = chassis_boundary != 0U &&
-        chassis_status == CHASSIS_STATUS_RUNNING &&
-        ((chassis_task == CHASSIS_TASK_LINE1 && task == CHASSIS_TASK_LAP) ||
-         (chassis_task == CHASSIS_TASK_LAP &&
-          (task == CHASSIS_TASK_LINE2 || task == CHASSIS_TASK_TUNNEL)));
-    if (route < 1U || route > 3U ||
-        (chassis_status != CHASSIS_STATUS_IDLE &&
-         chassis_status != CHASSIS_STATUS_DONE && handoff == 0U) ||
-        chassis_status == CHASSIS_STATUS_FAULT ||
-        chassis_status == CHASSIS_STATUS_NOT_READY)
-    {
-        return 0U;
-    }
-    App_Chassis_Reset_Task();
-    if (handoff == 0U)
-    {
-        Chassis_Control_SetTarget((ChassisSpeed){0});
-    }
-    chassis_task = task;
-    switch (task)
-    {
-        case CHASSIS_TASK_LINE1: App_Line_Task_Start(1U, route); break;
-        case CHASSIS_TASK_LINE2: App_Line_Task_Start(2U, route); break;
-        case CHASSIS_TASK_LAP: App_Lap_Start(route); break;
-        case CHASSIS_TASK_TUNNEL: App_Tunnel_Start(route); break;
-        default: return 0U;
-    }
-    chassis_status = CHASSIS_STATUS_RUNNING;
-    return 1U;
-}
-uint8_t App_Chassis_StartLine1(uint8_t route)
-{
-    return App_Chassis_Start_Task(CHASSIS_TASK_LINE1, route);
-}
-uint8_t App_Chassis_StartLine2(uint8_t route)
-{
-    return App_Chassis_Start_Task(CHASSIS_TASK_LINE2, route);
-}
-uint8_t App_Chassis_StartLap(uint8_t route)
-{
-    return App_Chassis_Start_Task(CHASSIS_TASK_LAP, route);
-}
-uint8_t App_Chassis_PassTunnel(uint8_t route)
-{
-    return App_Chassis_Start_Task(CHASSIS_TASK_TUNNEL, route);
-}
 void App_Chassis_RequestStop(void)
 {
-    if (chassis_status == CHASSIS_STATUS_STOPPING)
-    {
-        // 重复取消不重置停车计时，但仍清掉正常完成及隧道进入记录。
-        App_Line_Task_Reset();
-        App_Lap_Reset();
-        App_Tunnel_Reset();
-        chassis_finish_pending = 0U;
-        chassis_task_done = 0U;
-        chassis_boundary = 0U;
-        chassis_task = CHASSIS_TASK_NONE;
-        return;
-    }
-    chassis_stop_auto = chassis_task != CHASSIS_TASK_NONE;
-    App_Chassis_Reset_Task();
-    chassis_task = CHASSIS_TASK_NONE;
+    chassis_stop_time = 0.0f;
     Chassis_Control_SetTarget((ChassisSpeed){0});
     if (chassis_status != CHASSIS_STATUS_FAULT &&
         chassis_status != CHASSIS_STATUS_NOT_READY &&
@@ -200,54 +84,6 @@ void App_Chassis_RequestStop(void)
         chassis_status = CHASSIS_STATUS_STOPPING;
     }
 }
-void App_Chassis_StopLine1(void)
-{
-    if (chassis_task == CHASSIS_TASK_LINE1)
-    {
-        App_Chassis_RequestStop();
-    }
-}
-void App_Chassis_StopLine2(void)
-{
-    if (chassis_task == CHASSIS_TASK_LINE2)
-    {
-        App_Chassis_RequestStop();
-    }
-}
-void App_Chassis_StopLap(void)
-{
-    if (chassis_task == CHASSIS_TASK_LAP)
-    {
-        App_Chassis_RequestStop();
-    }
-}
-uint8_t App_Chassis_IsArrived(void)
-{
-    return chassis_task_done != 0U &&
-        (chassis_task == CHASSIS_TASK_LINE1 ||
-         chassis_task == CHASSIS_TASK_LINE2 ||
-         chassis_task == CHASSIS_TASK_TUNNEL);
-}
-uint8_t App_Chassis_IsLapDone(void)
-{
-    return chassis_task_done != 0U && chassis_task == CHASSIS_TASK_LAP;
-}
-uint8_t App_Chassis_IsTunnelInside(void)
-{
-    return chassis_task == CHASSIS_TASK_TUNNEL && App_Tunnel_IsInside() != 0U;
-}
-uint8_t App_Chassis_SetLight(uint8_t color, uint8_t valid)
-{
-    if (color > VISION_LIGHT_YELLOW || valid > 1U)
-    {
-        chassis_light_valid = 0U;
-        return 0U;
-    }
-    chassis_light = color;
-    chassis_light_valid = valid;
-    return 1U;
-}
-
 uint8_t App_Chassis_Update(const ChassisConfig *config,
                            const ChassisEncoder *encoder,
                            uint8_t enabled,
@@ -256,7 +92,7 @@ uint8_t App_Chassis_Update(const ChassisConfig *config,
 {
     ChassisControlResult result = Chassis_Control_Update(config, encoder,
                                                        enabled, dt_s, output);
-    if (result == CHASSIS_CONTROL_ENCODER_ERROR && chassis_task != CHASSIS_TASK_NONE)
+    if (result == CHASSIS_CONTROL_ENCODER_ERROR)
     {
         chassis_status = CHASSIS_STATUS_FAULT;
     }
@@ -418,7 +254,7 @@ uint8_t App_Chassis_Start(void)
 
     return 1;
 }
-// 本周期控制完成后检查停稳；依据本次控制结果和实际轮速，不重复消费比例积分控制用过的反馈标志。
+// 本周期控制完成后检查停稳。
 static void App_Chassis_Update_Stop(float dt_s, uint8_t control_valid)
 {
     if (control_valid == 0U || CHASSIS_STOP_CONFIRM_S <= 0.0f)
@@ -434,82 +270,16 @@ static void App_Chassis_Update_Stop(float dt_s, uint8_t control_valid)
     chassis_stop_time += dt_s;
     if (chassis_stop_time >= CHASSIS_STOP_CONFIRM_S)
     {
-        chassis_task_done = chassis_finish_pending;
-        chassis_status = chassis_finish_pending != 0U ?
-                         CHASSIS_STATUS_DONE : CHASSIS_STATUS_IDLE;
-        chassis_finish_pending = 0U;
+        chassis_status = CHASSIS_STATUS_IDLE;
     }
 }
 
-// 按当前任务调用对应的周期函数；写入速度请求，并返回本周期任务结果。
-// 灯色有效标志只传给隧道任务，现场判断仍由统一接口提供。
-static TaskResult App_Chassis_Dispatch_Task(ChassisSpeed *target,
-                                            float dt_s, uint8_t light_valid)
-{
-    TrackInput track;  // 本周期现场结果；占位实现会返回尚未配置。
-    App_Track_Read(&track);
-    switch (chassis_task)
-    {
-        case CHASSIS_TASK_LINE1:
-        case CHASSIS_TASK_LINE2:
-            return App_Line_Task_Update(&track, target, dt_s);
-        case CHASSIS_TASK_LAP:
-            return App_Lap_Update(&track, target, dt_s);
-        case CHASSIS_TASK_TUNNEL:
-            App_Tunnel_SetLight(chassis_light, light_valid);
-            return App_Tunnel_Update(&track, target, dt_s);
-        default:
-            return TASK_FAILED;
-    }
-}
-
-// 将任务结果转换为底盘状态；交接继续行驶，正常结束则进入停稳确认。
-// 这里只处理目标和流程标志，电机输出仍由周期总入口统一执行。
-static void App_Chassis_Handle_Result(TaskResult result,
-                                      const ChassisSpeed *target)
-{
-    Chassis_Control_SetTarget(*target);
-    switch (result)
-    {
-        case TASK_MOVE:
-            chassis_status = CHASSIS_STATUS_RUNNING;
-            break;
-        case TASK_BOUNDARY:
-            // 到达交接点仍保持运行，等待电控乙调用约定的下一阶段启动接口。
-            chassis_boundary = 1U;
-            chassis_task_done = 1U;
-            chassis_status = CHASSIS_STATUS_RUNNING;
-            break;
-        case TASK_FINISHED:
-            Chassis_Control_SetTarget((ChassisSpeed){0});
-            chassis_finish_pending = 1U;
-            chassis_stop_auto = 1U;
-            chassis_stop_time = 0.0f;
-            chassis_status = CHASSIS_STATUS_STOPPING;
-            break;
-        case TASK_FAILED:
-            chassis_status = CHASSIS_STATUS_FAULT;
-            chassis_task_done = 0U;
-            chassis_boundary = 0U;
-            break;
-        case TASK_UNSET:
-        case TASK_WAIT:
-            Chassis_Control_SetTarget((ChassisSpeed){0});
-            chassis_status = CHASSIS_STATUS_WAITING;
-            break;
-    }
-}
-
-// 周期总入口：推进当前任务，生成速度目标，再执行测速、斜坡、解算、四轮控制和硬件输出。
+// 周期总入口：执行编码器采样、斜坡、运动学解算、四轮控制和硬件输出。
 uint8_t App_Chassis_Run(const ChassisMotorMap *map,
                        uint8_t enabled, float dt_s)
 {
-    uint8_t motion_allowed = enabled;  // 本周期最终是否允许电机运动，后面还要检查任务配置和故障。
-    uint8_t control_valid;  // 本次硬件控制是否成功；不能拿旧反馈来确认停稳。
-    ChassisSpeed target = {0};  // 任务本周期生成的整车速度请求，初始为零。
-    TaskResult result = TASK_WAIT;  // 任务本周期返回的进度，决定底盘继续、等待、交接或停车。
-    uint8_t light_valid = chassis_light_valid;  // 先保存本周期灯色有效性，再清除内部标志，避免重复使用。
-    chassis_light_valid = 0U;  // 每次周期执行都会消费电控乙提交的灯色有效标志，不能沿用上一周期的有效性。
+    uint8_t motion_allowed = enabled;
+    uint8_t control_valid;
 
     if (enabled == 0U)
     {
@@ -528,24 +298,6 @@ uint8_t App_Chassis_Run(const ChassisMotorMap *map,
     {
         Chassis_Control_SetTarget((ChassisSpeed){0});
     }
-    else if (chassis_task != CHASSIS_TASK_NONE &&
-             chassis_status != CHASSIS_STATUS_DONE &&
-             chassis_status != CHASSIS_STATUS_FAULT &&
-             chassis_status != CHASSIS_STATUS_NOT_READY)
-    {
-        result = App_Chassis_Dispatch_Task(&target, dt_s, light_valid);
-        App_Chassis_Handle_Result(result, &target);
-        // 流程接好后仍须检查自动运动开关；仅添加流程不会自动放开实车电机输出。
-        motion_allowed = enabled && CHASSIS_AUTO_MOTION_READY != 0U;
-        if (result == TASK_UNSET)
-        {
-            motion_allowed = 0U;
-        }
-    }
-    if (chassis_status == CHASSIS_STATUS_STOPPING && chassis_stop_auto != 0U)
-    {
-        motion_allowed = enabled && CHASSIS_AUTO_MOTION_READY != 0U;
-    }
     if (chassis_status == CHASSIS_STATUS_FAULT ||
         chassis_status == CHASSIS_STATUS_NOT_READY)
     {
@@ -554,11 +306,6 @@ uint8_t App_Chassis_Run(const ChassisMotorMap *map,
     }
     control_valid = App_Chassis_Control(&chassis_config, map,
                                         motion_allowed, dt_s);
-    if (chassis_status == CHASSIS_STATUS_FAULT)
-    {
-        chassis_task_done = 0U;
-        chassis_boundary = 0U;
-    }
     if (chassis_status == CHASSIS_STATUS_STOPPING)
     {
         App_Chassis_Update_Stop(dt_s, control_valid);

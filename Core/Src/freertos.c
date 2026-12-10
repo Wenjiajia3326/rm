@@ -31,6 +31,9 @@
 #include "app_robot.h"
 #include "app_selftest.h"
 #include "app_remote.h"
+#include "app_remote_line.h"
+#include "app_line_task.h"
+#include "app_chassis_control.h"
 #include "app_vision.h"
 #include "bsp_uart.h"
 
@@ -169,6 +172,13 @@ void StartRobotTask(void *argument)
 
     // 仅启动一次，保存底盘是否准备成功。
     chassis_ready = App_Chassis_Start(); // 检查配置并初始化底盘，把启动结果保存下来。
+#if (CHASSIS_LINE_TEST_STANDALONE != 0)
+    if (chassis_ready != 0U)
+    {
+        // 只在上电初始化后进入一次；停车或故障后不会每拍自动重启。
+        App_Robot_ApplyMode(APP_MODE_COMP_AUTO_V);
+    }
+#endif
 
     // 在进入循环前建立时间起点，避免第一次使用未初始化的值。
     previous_ms = HAL_GetTick(); // 读取当前毫秒计时，作为第一次计算间隔的起点。
@@ -204,12 +214,13 @@ void StartRobotTask(void *argument)
 
         mode = App_Robot_GetMode();
 
-        // 允许底盘出力：链路正常、机械臂空闲、无故障，且模式允许行驶。
-        // 自动也要链路：自动是靠遥控把模式切进来的，链路在说明手柄还在。
+        // 独立循迹试车的模式1允许无遥控运行，其他模式仍要求链路正常。
         drive_ok = (uint8_t)(
-            (App_Remote_IsLinkOk() != 0U) &&
+            ((App_Remote_IsLinkOk() != 0U) ||
+             (CHASSIS_LINE_TEST_STANDALONE && mode == APP_MODE_COMP_AUTO_V)) &&
             (App_Arm_IsBusy() == 0U) &&
             (App_Chassis_GetStatus() != CHASSIS_STATUS_FAULT) &&
+            ((mode != APP_MODE_COMP_AUTO_V) || (CHASSIS_AUTO_MOTION_READY != 0U)) &&
             ((mode == APP_MODE_COMP_MANUAL_V) ||
              (mode == APP_MODE_CHASSIS_DEBUG_V) ||
              (mode == APP_MODE_COMP_AUTO_V)));
@@ -246,8 +257,27 @@ void StartRobotTask(void *argument)
             (void)App_Chassis_SetTarget(&manual_target);
         }
 
+        const uint8_t manual_ramp = mode==APP_MODE_COMP_MANUAL_V || mode==APP_MODE_CHASSIS_DEBUG_V;
+        Chassis_Control_SetLinearRamp(manual_ramp ? CHASSIS_MANUAL_LINEAR_ACCEL : 0.0f,
+                                     manual_ramp ? CHASSIS_MANUAL_LINEAR_DECEL : 0.0f);
+        Chassis_Control_SetAngularRamp(manual_ramp ? CHASSIS_MANUAL_ANGULAR_ACCEL : 0.0f,
+                                      manual_ramp ? CHASSIS_MANUAL_ANGULAR_DECEL : 0.0f);
+#if (CHASSIS_REMOTE_LINE_TEST != 0)
+        // 自动模式沿用原来的旋转斜坡。
+        if(mode == APP_MODE_COMP_AUTO_V)
+        Chassis_Control_SetAngularRamp(
+            mode == APP_MODE_COMP_AUTO_V ? CHASSIS_REMOTE_LINE_ANGULAR_ACCEL : 0.0f,
+            mode == APP_MODE_COMP_AUTO_V ? CHASSIS_REMOTE_LINE_ANGULAR_DECEL : 0.0f);
+        // 循迹时加快横移归零；切出模式后恢复默认减速度。
+        Chassis_Control_SetLateralDecel(
+            mode == APP_MODE_COMP_AUTO_V ? CHASSIS_REMOTE_LINE_LATERAL_DECEL : 0.0f);
+        // 模式1对三条路线和各种弯角都使用同一套循迹；旋转中心前移量统一来自配置。
+        drive_ok = App_Line_Task_Run(
+            mode == APP_MODE_COMP_AUTO_V, drive_ok, dt_s);
+#endif
         // 不许出力时返回0属于正常情况，不能据此取消启动成功状态。
-        (void)App_Chassis_Run(&motor_map, drive_ok, dt_s); // 传轮位表、本周期许可和实际间隔。
+        (void)App_Chassis_Run(&motor_map, drive_ok, dt_s);
+        // // 传轮位表、本周期许可和实际间隔。
     }
   /* USER CODE END StartRobotTask */
 }
