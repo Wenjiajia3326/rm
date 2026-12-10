@@ -227,7 +227,9 @@
 #ifndef CHASSIS_LAP_OBSERVE_ONLY
 #define CHASSIS_LAP_OBSERVE_ONLY 0U // 对照固件设1：圆环只观察，不接管普通循迹。
 #endif
-#define CHASSIS_TRIAL_BLUE_SIDE 0U // 红方0；蓝方1，镜像入环/出环侧。
+#ifndef CHASSIS_TRIAL_BLUE_SIDE
+#define CHASSIS_TRIAL_BLUE_SIDE 0U // 红方0；蓝方1，镜像路线方向。
+#endif
 // 原规则图2500mm标尺估算：中心线直径约350mm、周长约1.10m；均需实车校准。
 #define CHASSIS_LAP_APPROACH_MIN_M 0.00f // 入口识别范围下沿，从汇合完成位置开始就允许识别
 #define CHASSIS_LAP_APPROACH_MAX_M 0.60f // 入口识别范围上沿，扩大窗口避免漏检
@@ -251,11 +253,9 @@
 #ifndef CHASSIS_MERGE_TRIAL_ROUTE
 #define CHASSIS_MERGE_TRIAL_ROUTE 3U // 1左折线、2中间直角、3右曲线（红方图示）。
 #endif
-// 起步时探头沿所选路线已越过分叉中心的距离；在中心起步填0，单位m。
-#define CHASSIS_MERGE_TRIAL_START_M 0.10f
 #define CHASSIS_MERGE_TRIAL_SPEED_MPS 0.075f
 #define CHASSIS_CURVE_MERGE_SPEED_MPS 0.075f // 仅曲线汇合阶段提速；等待与接线共用。
-// 图片取点的沿线距离初值，需用实测记录修正，不是精确定位。
+// 从实际全黑分叉起算的沿线距离初值，需用实测记录修正。
 #define CHASSIS_MERGE_ROUTE1_M 1.64f
 #define CHASSIS_MERGE_ROUTE2_M 1.91f
 #define CHASSIS_MERGE_ROUTE3_M 1.55f
@@ -332,13 +332,12 @@
 #define CHASSIS_LINE_RECOVER_RPS        0.35f  // 原地找线角速度，rad/s。
 #define CHASSIS_LINE_RECOVER_TIMEOUT_S  2.0f  // 最长找线时间，秒。
 
-// 自动流程配置：0占位尚未标定；写好流程不等于解锁实车。
-#define CHASSIS_AUTO_MOTION_READY       0U  // 自动运动总开关，当前关闭。
+// 自动流程：遥控进入自动后，等待视觉数字再选路。
+#define CHASSIS_AUTO_MOTION_READY       1U  // 自动模式由遥控启动，等待视觉选路。
 #define CHASSIS_SECOND_GAP_MIN_M 0.90f // 从绿灯放行、第二段里程归零处起算，允许全白断线的窗口起点。
 #define CHASSIS_SECOND_GAP_MAX_M 1.10f // 第二段全白断线窗口终点。
-#define CHASSIS_SECOND_END_M 1.60f
-#define CHASSIS_SECOND_END_ENABLE 0U // 终点未标定，禁止凭估算里程和任意黑点停车。
 #define CHASSIS_SECOND_GAP_MAX_TRAVEL_M 0.080f // 从实际全白起点计，跨线最多80mm。
+#define CHASSIS_LIGHT_APPROACH_MPS 0.05f // 圆环出口后低速循迹接近信号灯。
 #define CHASSIS_GAP_SPEED_MPS          0.15f // 断线跨越速度，第二段隧道内断线使用
 #define CHASSIS_GAP_TIMEOUT_S          3.0f  // 断线跨越及重新见线确认的最长时间
 // 本地遥控试车补充，未实测；切模式停车后必须能完成停稳确认。原值均为0.0f。

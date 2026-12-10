@@ -8,15 +8,43 @@
 #include "app_line_tunnel.h"
 #include "app_line_merge.h"
 #include "app_line_ring.h"
+#include "app_line_route.h"
 #include <math.h>
 
 static RemoteLineSample line_sample; // 最近一拍探头、目标速度和阶段诊断快照。
 static float forward_limit;          // 当前正向速度上限；0表示不限制，单位m/s。
 static AppLineRingState ring;        // 圆环阶段的选线方向和转向记忆。
+static AppLineRouteStart route_start;
+static uint8_t route_start_enabled;
 // 设置圆环当前选线侧和阶段模式。
 void App_Remote_Line_SetJunction(int8_t side, uint8_t mode)
 {
     App_Line_Ring_SetDirection(&ring, side, mode);
+}
+
+// 起步分叉动作由路线任务配置；方向或使能状态变化时重新初始化。
+void App_Remote_Line_SetRouteStart(int8_t side, uint8_t enabled)
+{
+  const int8_t direction = side > 0 ? 1 : (side < 0 ? -1 : 0);
+  if (!enabled)
+  {
+    route_start_enabled = 0U;
+    App_Line_Route_Start(&route_start, 0);
+    return;
+  }
+  if (!route_start_enabled || route_start.direction != direction)
+    App_Line_Route_Start(&route_start, direction);
+  route_start_enabled = 1U;
+}
+
+uint8_t App_Remote_Line_GetRouteStartDone(void)
+{
+  return route_start.done;
+}
+
+uint8_t App_Remote_Line_GetRouteMarkerSeen(void)
+{
+  return route_start.stage != APP_LINE_ROUTE_WAIT_MARKER;
 }
 // 开关曲线宽黑区域处理。
 void App_Remote_Line_SetWideCrossing(uint8_t enabled)
@@ -161,7 +189,10 @@ static uint8_t Update(uint8_t selected, uint8_t permitted, float dt_s)
 {
     ChassisSpeed target = {0};
     if (!selected) { selected_before = 0U; Reset(); line_sample.valid = 0U; return permitted; }
-    if (!selected_before) { Reset(); selected_before = 1U; }
+    if (!selected_before) {
+        Reset();
+        selected_before = 1U;
+    }
     // 许可丢失、读取异常或找线超时后锁存停车，切出模式再进入才能恢复。
     if (!permitted || !isfinite(dt_s) || dt_s <= 0.0f) { line_sample.stop_reason=1U; follow.failed = 1U; }
     if (merge.merge_pass == 2U) { line_sample.stop_reason=2U; follow.failed = 1U; }
@@ -186,6 +217,11 @@ static uint8_t Update(uint8_t selected, uint8_t permitted, float dt_s)
     LinePattern pattern;
     uint8_t helper_result;
     if (!ReadLineSample(&input, &pattern, &target)) return 0U;
+    if (route_start_enabled &&
+        App_Line_Route_Update(&route_start, &input, &pattern, &target)) {
+        line_sample.searching = 0U;
+        return Submit(&target, permitted);
+    }
     if (UpdateSecondSegment(&pattern, sample_dt, &target, permitted, &helper_result))
         return helper_result;
     App_Line_Ring_Prepare(&ring, &follow, &pattern);
