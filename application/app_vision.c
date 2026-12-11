@@ -47,6 +47,9 @@ static uint8_t s_have_seq;
  * @return 无
  * @note  只打日志，不影响功能；视觉重启由 App_Vision_Update 里的在线跳变处理
  */
+/** 丢帧日志限速（5 秒一条） */
+static uint32_t s_seq_log_tick;
+
 static void App_Vision_CheckSeq(uint8_t seq)
 {
     uint8_t expected;
@@ -56,7 +59,13 @@ static void App_Vision_CheckSeq(uint8_t seq)
         expected = (uint8_t)(s_last_seq + 1U);
         if (seq != expected)
         {
-            LOG("vision seq jump: expect %u got %u\r\n", expected, seq);
+            /* 丢帧诊断限速：灯色帧 20 Hz，逐帧打会把串口塞满、白占 CPU。
+             * 5 秒最多一条。 */
+            if ((HAL_GetTick() - s_seq_log_tick) >= 5000U)
+            {
+                s_seq_log_tick = HAL_GetTick();
+                LOG("vision seq jump: expect %u got %u\r\n", expected, seq);
+            }
         }
     }
 
