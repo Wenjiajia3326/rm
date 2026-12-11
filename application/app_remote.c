@@ -119,7 +119,9 @@ static void App_Remote_ApplyStick(int8_t vx_raw, int8_t vy_raw)
     }
 
     s_vx = vx;
-    s_vy = (int8_t)(-vy);       /* 实测左右相反，取反（电控A 2026-12-08） */
+    /* 2026-12-11：换 2.0 手柄后左右又反了一回，说明 2.0 手柄的 vy 方向
+     * 本身是对的（符合"vy+ = 车体左侧"），之前给 1.0 手柄加的取反要去掉。 */
+    s_vy = vy;
 }
 
 /**
